@@ -142,3 +142,51 @@ def test_last_of_meter_is_per_meter_not_per_line(conn):
     # up_to 含当天,排除自己是靠 exclude_id
     assert last_of_meter(c, ids["single"], up_to="2025-02-01")["value"] == 130
     assert last_of_meter(c, ids["single"], up_to="2025-01-15")["value"] == 100
+
+
+def test_open_line_snapshots_fallback_and_order(conn):
+    from app.reading_index import open_line_snapshots
+
+    c, ids = conn
+    c.execute("UPDATE meters SET base_r1=10, base_r2=20, base_r3=30 WHERE id=?", (ids["three"],))
+    c.execute("UPDATE readings SET r1=NULL, r2=NULL, r3=NULL WHERE line_id=?", (ids["line_t"],))
+    readings.insert(
+        c,
+        kind="periodic",
+        line_id=ids["line_s"],
+        meter_id=ids["single"],
+        reading_date="2025-02-01",
+        parts=(130, None, None, None),
+    )
+    lines, by_hh = open_line_snapshots(c)
+    assert [ln["id"] for ln in lines] == [ids["line_t"], ids["line_s"]]
+    three_snap = lines[0]
+    assert three_snap["last_parts"] == (10, 20, 30)
+    assert three_snap["last_parts_source"] == "装表读数"
+    assert len(by_hh[ids["hh"]]) == 2
+
+
+def test_history_page_excludes_switch_base_and_attaches_prev(conn):
+    from app.reading_index import history_count, history_page
+
+    c, ids = conn
+    readings.insert(
+        c,
+        kind="switch_base",
+        line_id=ids["line_s"],
+        meter_id=ids["single"],
+        reading_date="2025-01-15",
+        parts=(100, None, None, None),
+    )
+    readings.insert(
+        c,
+        kind="periodic",
+        line_id=ids["line_s"],
+        meter_id=ids["single"],
+        reading_date="2025-02-01",
+        parts=(135, None, None, None),
+    )
+    assert history_count(c, line_id=ids["line_s"]) == 2
+    page = history_page(c, line_id=ids["line_s"], limit=10, offset=0)
+    assert [r["value"] for r in page] == [135, 100]
+    assert page[0]["prev_value"] == 100

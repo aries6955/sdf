@@ -10,7 +10,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import backup, readings, tenancy
+from . import backup, ledger, meters, payments, readings, tenancy
 from .billing import (
     all_periods,
     open_lines,
@@ -19,6 +19,7 @@ from .billing import (
 from .db import connect, get_setting, init_db, set_setting
 from .inputs import date_or_none, float_or_none, int_or_none, str_or_none
 from .ledger import (
+    ledger_query,
     ledger_view,
     margin_from,
     paid_for,
@@ -27,7 +28,14 @@ from .ledger import (
 )
 from .pages import PAGE_SIZE, flash, go, page_slice
 from .pages import pager as pager_html
-from .reading_index import last_of_line, last_of_meter, latest_meter_names, predecessors
+from .reading_index import (
+    history_count,
+    history_page,
+    last_of_line,
+    latest_meter_names,
+    line_options,
+    open_line_snapshots,
+)
 from .sample import clear_all, load_sample
 from .views import render
 
@@ -289,34 +297,6 @@ def init_password():
 
 # ---------- 租户 ----------
 
-def _meters_brief(conn):
-    """可选表清单:分表、在用、带当前归属(如果有开放线)与最近一次读数。
-
-    有分表挂在它下面的表是汇总表,不能给租户;level 标错也不放行。
-    """
-    rows = []
-    for m in conn.execute(
-            "SELECT m.*, l.id AS line_id, l.household_id, h.name AS holder "
-            "FROM meters m LEFT JOIN lines l ON l.id = m.line_id AND l.move_out_date IS NULL "
-            "LEFT JOIN households h ON h.id = l.household_id "
-            "WHERE m.level='sub' AND m.retired_on IS NULL "
-            "AND NOT EXISTS (SELECT 1 FROM meters c WHERE c.main_meter_id = m.id) "
-            "ORDER BY m.meter_type, m.id"):
-        d = dict(m)
-        last = last_of_meter(conn, m["id"])
-        if last:
-            d["last_value"] = last["value"]
-            d["last_parts"] = tuple(last[x] for x in ("r1", "r2", "r3"))
-            d["last_source"] = "退租读数" if last["kind"] == "move_out" else "最近抄表"
-        else:
-            # 没抄过则取装表基数(全新表)
-            d["last_value"] = m["base_value"]
-            d["last_parts"] = (m["base_r1"], m["base_r2"], m["base_r3"])
-            d["last_source"] = "表基数"
-        d["last_price"] = last["tenant_price"] if last else None
-        rows.append(d)
-    return rows
-
 
 @app.get("/households", response_class=HTMLResponse)
 def households_page(request: Request, msg: str = "", ok: str = ""):
@@ -331,7 +311,7 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
         meter_counts = dict(conn.execute(
             "SELECT l.household_id, COUNT(*) FROM meters m JOIN lines l ON l.id=m.line_id "
             "WHERE l.move_out_date IS NULL GROUP BY l.household_id").fetchall())
-        meters = _meters_brief(conn)
+        meter_rows = meters.brief_list(conn)
         # 退租弹窗要的每条在线:线名、当前表、上次读数
         out_lines = {}
         for x in rows:
@@ -358,7 +338,7 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
             }
     return render("households.html", title="系统设置", lead="维护租户名单,并为租户办理入住与退租。",
                   active="households", subtabs=SYS_TABS, subtab="households", rows=rows, line_counts=line_counts,
-                  meter_counts=meter_counts, meters=meters, info=info,
+                  meter_counts=meter_counts, meters=meter_rows, info=info,
                   out_lines=out_lines, ledgers=ledgers, today=date.today().isoformat(),
                   flash=flash(msg, ok))
 
@@ -367,34 +347,31 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
 def receipt_add(household_id: int = Form(...), entry_date: str = Form(...),
                 amount: str = Form(...), kind: str = Form("receipt"), note: str = Form(""),
                 back: str = Form("")):
-    """登记收款/退款。back 是跳回路径,默认回台账。"""
     dest = back if back.startswith("/") else "/ledger"
-    value = _float(amount)
-    if value is None or value <= 0:
-        return go(dest, msg="金额要大于 0")
-    day = date_or_none(entry_date)
-    if day is None:
-        return go(dest, msg="请填写正确的收款日期")
-    kind = kind if kind in ("receipt", "refund") else "receipt"
     with connect() as conn:
-        if not conn.execute("SELECT 1 FROM households WHERE id=?",
-                            (household_id,)).fetchone():
-            return go(dest, msg="租户不存在")
-        conn.execute(
-            "INSERT INTO receipts(household_id,entry_date,amount,kind,note) VALUES (?,?,?,?,?)",
-            (household_id, day, round(value, 2), kind, note.strip()))
-    label = "收款" if kind == "receipt" else "退款"
+        try:
+            clean_kind = ledger.record_receipt(
+                conn,
+                household_id=household_id,
+                entry_date=entry_date,
+                amount=amount,
+                kind=kind,
+                note=note,
+            )
+        except ledger.LedgerRejected as e:
+            return go(dest, msg=str(e))
+    label = "收款" if clean_kind == "receipt" else "退款"
     return go(dest, ok=f"{label}已登记")
 
 
 @app.post("/receipts/delete")
 def receipt_delete(id: int = Form(...), back: str = Form("")):
-    with connect() as conn:
-        row = conn.execute("SELECT household_id FROM receipts WHERE id=?", (id,)).fetchone()
-        if not row:
-            return go("/households", msg="记录不存在")
-        conn.execute("DELETE FROM receipts WHERE id=?", (id,))
     dest = back if back.startswith("/") else "/ledger"
+    with connect() as conn:
+        try:
+            ledger.delete_receipt(conn, id)
+        except ledger.LedgerRejected as e:
+            return go(dest, msg=str(e))
     return go(dest, ok="已删除该收款记录,账期随之解锁")
 
 
@@ -527,17 +504,8 @@ async def household_checkout(request: Request):
 def meters_page(request: Request, edit: int = Query(0), swap: str = Query(""),
                 msg: str = "", ok: str = ""):
     with connect() as conn:
-        rows = [dict(x) for x in conn.execute(
-            "SELECT m.*, l.id AS line_id, h.name AS holder, h.id AS holder_id "
-            "FROM meters m LEFT JOIN lines l ON l.id = m.line_id AND l.move_out_date IS NULL "
-            "LEFT JOIN households h ON h.id = l.household_id "
-            "ORDER BY m.level, m.meter_type, m.id")]
+        rows = meters.list_with_status(conn)
     m_names = {x["id"]: x["name"] for x in rows}
-    with connect() as conn:
-        for x in rows:
-            x["has_history"] = bool(conn.execute(
-                "SELECT 1 FROM readings WHERE meter_id=? LIMIT 1", (x["id"],)).fetchone())
-            x["can_delete"] = not _meter_in_use(conn, x["id"])
     editing = next((x for x in rows if x["id"] == edit), None)
     return render("meters.html", swap=swap, title="系统设置",
                   lead="维护水表与电表。分表的归属由入住产生,此处只读展示。",
@@ -551,60 +519,23 @@ def meter_add(name: str = Form(...), meter_type: str = Form(...), level: str = F
               installed_on: str = Form(""), base_value: str = Form(""),
               base_1: str = Form(""), base_2: str = Form(""), base_3: str = Form(""),
               note: str = Form("")):
-    """建表。分表必须填装表读数;总表可留空 —— 总表的读数以部门账单为准,记下装表读数只为换表时核对。"""
-    if meter_type not in ("water", "electricity"):
-        return go("/meters", msg="类型只能是水或电")
-    if level not in ("main", "sub"):
-        return go("/meters", msg="级别只能是总表或分表")
-    if not name.strip():
-        return go("/meters", msg="请填写表名")
-    phase = phase if (meter_type == "electricity" and phase in ("single", "three")) else "single"
-    installed_on = installed_on or date.today().isoformat()
-    # 装表读数:分表必填,总表可留空(总表不参与计费推算)
-    parts_i = (None, None, None)
-    if phase == "three":
-        parts_i = tuple(_int(x) for x in (base_1, base_2, base_3))
-        if level == "sub" or any(p is not None for p in parts_i):
-            if any(p is None or p < 0 for p in parts_i):
-                return go("/meters", msg="三相电表需分别填写三个基数")
-            base_value_i = sum(parts_i)
-        else:
-            base_value_i = None
-            parts_i = (None, None, None)
-    else:
-        base_value_i = _int(base_value)
-        if base_value_i is not None and base_value_i < 0:
-            return go("/meters", msg="请填写不小于 0 的表基数")
-        if level == "sub" and base_value_i is None:
-            return go("/meters", msg="请填写不小于 0 的表基数")
     with connect() as conn:
-        main_id = _int(main_meter_id)
-        if level == "sub" and main_id:
-            parent = conn.execute("SELECT level FROM meters WHERE id=?", (main_id,)).fetchone()
-            if not parent or parent["level"] != "main":
-                return go("/meters", msg="所属总表必须是一块总表")
-        conn.execute(
-            "INSERT INTO meters(name,meter_type,level,main_meter_id,phase,base_value,"
-            "base_r1,base_r2,base_r3,installed_on,note) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (name.strip(), meter_type, level, main_id if level == "sub" else None, phase,
-             base_value_i, *parts_i, installed_on, note.strip()))
+        try:
+            meters.create(
+                conn,
+                name=name,
+                meter_type=meter_type,
+                level=level,
+                main_meter_id=main_meter_id,
+                phase=phase,
+                installed_on=installed_on,
+                base_value=base_value,
+                base_parts=(base_1, base_2, base_3),
+                note=note,
+            )
+        except meters.MeterRejected as e:
+            return go("/meters", msg=str(e))
     return go("/meters", ok="表已新增")
-
-
-def _meter_in_use(conn, meter_id: int) -> str:
-    """表只要进过账本就不能删 —— 读数、账单、换表、在用都是它的痕迹。"""
-    checks = (
-        ("SELECT 1 FROM readings WHERE meter_id=? LIMIT 1", (meter_id,), "已有读数"),
-        ("SELECT 1 FROM payments WHERE meter_id=? LIMIT 1", (meter_id,), "已有缴费记录"),
-        ("SELECT 1 FROM meter_switches WHERE old_meter_id=? OR new_meter_id=? LIMIT 1",
-         (meter_id, meter_id), "已有换表记录"),
-        ("SELECT 1 FROM meters WHERE id=? AND line_id IS NOT NULL", (meter_id,), "正在使用"),
-        ("SELECT 1 FROM meters WHERE main_meter_id=? LIMIT 1", (meter_id,), "下面还挂着分表"),
-    )
-    for sql, params, label in checks:
-        if conn.execute(sql, params).fetchone():
-            return label
-    return ""
 
 
 @app.post("/meters/edit")
@@ -613,68 +544,33 @@ def meter_edit(id: int = Form(...), name: str = Form(""), meter_type: str = Form
                main_meter_id: str = Form(""), base_value: str = Form(""),
                base_1: str = Form(""), base_2: str = Form(""), base_3: str = Form(""),
                installed_on: str = Form(""), note: str = Form("")):
-    """改名/类型/级别/制式/装表读数/归属。已有读数的表锁死类型、级别、制式、装表读数,
-    否则账期的用量口径会被改写;改名和换归属不影响历史。"""
-    if not name.strip():
-        return go("/meters", msg="请填写表名")
     with connect() as conn:
-        m = conn.execute("SELECT * FROM meters WHERE id=?", (id,)).fetchone()
-        if not m:
-            return go("/meters", msg="表不存在")
-        has_history = bool(conn.execute(
-            "SELECT 1 FROM readings WHERE meter_id=? LIMIT 1", (id,)).fetchone())
-        new_type = meter_type if meter_type in ("water", "electricity") else m["meter_type"]
-        new_level = level if level in ("main", "sub") else m["level"]
-        new_phase = phase if (new_type == "electricity" and phase in ("single", "three")) \
-            else "single"
-        if has_history and (new_type != m["meter_type"] or new_level != m["level"]
-                            or new_phase != m["phase"]):
-            return go("/meters", msg="已有读数的表不能改类型、级别或制式;请换表重建")
-        main_id = _int(main_meter_id) if new_level == "sub" else None
-        if main_id == id:
-            return go("/meters", msg="所属总表不能是自己")
-        if main_id:
-            parent = conn.execute(
-                "SELECT level, meter_type FROM meters WHERE id=?", (main_id,)).fetchone()
-            if not parent or parent["level"] != "main":
-                return go("/meters", msg="所属总表必须是一块总表")
-        # 已有读数时类型/级别/制式锁死,但装表读数的录入错误允许改正(它不参与账期计算)
-        if new_phase == "three":
-            parts_i = tuple(_int(x) for x in (base_1, base_2, base_3))
-            if all(p is None for p in parts_i):
-                # 老库的三相表没存分相,只改名字/备注时不要逼着补录
-                parts_i = (m["base_r1"], m["base_r2"], m["base_r3"])
-                base_i = m["base_value"]
-            elif any(p is None or p < 0 for p in parts_i):
-                return go("/meters", msg="三相电表需分别填写三个基数")
-            else:
-                base_i = sum(parts_i)
-        else:
-            parts_i = (None, None, None)
-            base_i = _int(base_value)
-            if base_i is not None and base_i < 0:
-                return go("/meters", msg="请填写不小于 0 的表基数")
-            if new_level == "sub" and base_i is None:
-                return go("/meters", msg="请填写不小于 0 的表基数")
-        conn.execute(
-            "UPDATE meters SET name=?, meter_type=?, level=?, phase=?, main_meter_id=?, "
-            "base_value=?, base_r1=?, base_r2=?, base_r3=?, "
-            "installed_on=COALESCE(NULLIF(?,''),installed_on), note=? WHERE id=?",
-            (name.strip(), new_type, new_level, new_phase, main_id, base_i, *parts_i,
-             installed_on, note.strip(), id))
+        try:
+            meters.update(
+                conn,
+                id,
+                name=name,
+                meter_type=meter_type,
+                level=level,
+                phase=phase,
+                main_meter_id=main_meter_id,
+                installed_on=installed_on,
+                base_value=base_value,
+                base_parts=(base_1, base_2, base_3),
+                note=note,
+            )
+        except meters.MeterRejected as e:
+            return go("/meters", msg=str(e))
     return go("/meters", ok="表已更新")
 
 
 @app.post("/meters/delete")
 def meter_delete(id: int = Form(...)):
-    """只删没进过账本的空白表;有历史一律拒绝,账本不能撕页。"""
     with connect() as conn:
-        if not conn.execute("SELECT 1 FROM meters WHERE id=?", (id,)).fetchone():
-            return go("/meters", msg="表不存在")
-        why = _meter_in_use(conn, id)
-        if why:
-            return go("/meters", msg=f"该表{why},不能删除;在用的表请先换表")
-        conn.execute("DELETE FROM meters WHERE id=?", (id,))
+        try:
+            meters.delete(conn, id)
+        except meters.MeterRejected as e:
+            return go("/meters", msg=str(e))
     return go("/meters", ok="空白表已删除")
 
 
@@ -733,107 +629,40 @@ def readings_page(request: Request, msg: str = "", ok: str = "", edit: int = 0,
                   line_id: str = "", household_id: str = "",
                   date_from: str = "", date_to: str = "", page: int = 1):
     today = date.today().isoformat()
+    hh_filter = _int(household_id)
+    line_filter = _int(line_id)
     with connect() as conn:
-        lines_all = [dict(x) for x in conn.execute(
-            "SELECT l.*, h.name AS household_name FROM lines l "
-            "JOIN households h ON h.id=l.household_id "
-            "WHERE l.move_out_date IS NULL ORDER BY l.id")]
-        # 表与读数各一次查完:逐线查是 N+1,线数涨了每个页面都跟着慢
-        meters_of = {m["line_id"]: m for m in conn.execute(
-            "SELECT * FROM meters WHERE line_id IS NOT NULL")}
-        lasts = {r["line_id"]: r for r in conn.execute(
-            "SELECT * FROM readings r WHERE r.id = (SELECT r2.id FROM readings r2 "
-            "WHERE r2.line_id = r.line_id ORDER BY r2.reading_date DESC, r2.id DESC LIMIT 1)")}
-        for line in lines_all:
-            last = lasts.get(line["id"])
-            meter = meters_of.get(line["id"])
-            line["meter"] = meter
-            line["last_date"] = last["reading_date"] if last else line["move_in_date"]
-            line["last_value"] = last["value"] if last else line["move_in_value"]
-            # 三相分相:上次读数没存分相时退回装表读数,而不是显示「— / — / —」
-            parts = tuple(last[k] for k in ("r1", "r2", "r3")) if last else (None,) * 3
-            if all(p is not None for p in parts):
-                line["last_parts"] = parts
-                line["last_parts_source"] = "上次读数"
-            elif meter is not None and all(meter[k] is not None
-                                           for k in ("base_r1", "base_r2", "base_r3")):
-                line["last_parts"] = tuple(meter[k] for k in ("base_r1", "base_r2", "base_r3"))
-                line["last_parts_source"] = "装表读数"
-            else:
-                line["last_parts"] = (None,) * 3
-                line["last_parts_source"] = ""
-            line["last_price"] = last["tenant_price"] if last else 0.0
-        # 该抄的排前面:距上次读数天数多的在前
-        lines_sorted = sorted(lines_all, key=lambda x: x["last_date"])
-        # 抄表表单按租户分组:选了租户后逐条填该户的分表
-        by_household = {}
-        for line in lines_sorted:
-            by_household.setdefault(line["household_id"], []).append(line)
-        # 筛选下拉要覆盖已退租的历史,因此从全部线取,而不只是在用线
-        all_lines = [dict(x) for x in conn.execute(
-            "SELECT l.id, l.household_id, l.meter_type, l.label, l.move_out_date, "
-            "h.name AS household_name FROM lines l "
-            "JOIN households h ON h.id=l.household_id ORDER BY l.id")]
-        names = latest_meter_names(conn)
-        for line in all_lines:
-            line["display_name"] = line["label"] or names.get(line["id"], "")
+        lines_sorted, by_household = open_line_snapshots(conn)
+        all_lines = line_options(conn)
         hh_items = sorted({(x["household_id"], x["household_name"])
                            for x in all_lines}, key=lambda kv: kv[1])
 
         settled = ledger_view(conn)["by_key"]
-        rows = all_periods(conn, household_id=_int(household_id) or None,
+        rows = all_periods(conn, household_id=hh_filter or None,
+                           line_id=line_filter or None,
                            date_from=date_from, date_to=date_to,
                            settled=settled)
-        if line_id:
-            rows = [r for r in rows if str(r["line_id"]) == line_id]
         total_usage_w = sum(r["usage"] for r in rows if r["meter_type"] == "water")
         total_usage_e = sum(r["usage"] for r in rows if r["meter_type"] == "electricity")
         total_amount = round(sum(r["amount"] for r in rows), 2)
 
-        # 读数记录(明细),按日期倒序
-        rwhere, rparams = ["r.kind <> 'switch_base'"], []
-        if household_id:
-            rwhere.append("l.household_id = ?")
-            rparams.append(_int(household_id))
-        if line_id:
-            rwhere.append("r.line_id = ?")
-            rparams.append(_int(line_id))
-        if date_from:
-            rwhere.append("r.reading_date >= ?")
-            rparams.append(date_from)
-        if date_to:
-            rwhere.append("r.reading_date <= ?")
-            rparams.append(date_to)
-        clause = "WHERE " + " AND ".join(rwhere)
-        # 这里走 SQL 分页(读数表会一直变长),其余页面用 pages.page_slice:
-        # 它们的行来自内存里已算好的账期,再落库分页反而要多查一次。
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM readings r JOIN lines l ON r.line_id=l.id {clause}",
-            rparams).fetchone()[0]
+        total = history_count(conn, household_id=hh_filter, line_id=line_filter,
+                              date_from=date_from, date_to=date_to)
         page, pages, pager = pager_html(
             total, page, f"line_id={line_id}&household_id={household_id}"
                          f"&date_from={date_from}&date_to={date_to}")
-        detail = conn.execute(
-            f"SELECT r.*, l.household_id, l.meter_type, l.label, h.name AS household_name, "
-            f"m.name AS meter_name, m.phase, m.line_id AS m_line "
-            f"FROM readings r JOIN lines l ON r.line_id=l.id "
-            f"JOIN households h ON h.id=l.household_id JOIN meters m ON r.meter_id=m.id "
-            f"{clause} ORDER BY r.reading_date DESC, r.id DESC LIMIT ? OFFSET ?",
-            rparams + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
-
-        all_readings = [dict(x) for x in detail]
+        all_readings = history_page(
+            conn, household_id=hh_filter, line_id=line_filter,
+            date_from=date_from, date_to=date_to,
+            limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
+        )
         locked = paid_spans(conn)
-        prevs = predecessors(conn, all_readings)
         for x in all_readings:
-            # 可编辑与否只在读数模块里定义一次,页面与写入共用
             x["can_edit"] = readings.editable(conn, x, spans=locked)
             s = settled.get((x["line_id"], x["reading_date"]))
             x["settled"] = s["settled"] if s else False
             x["outstanding"] = s["outstanding"] if s else None
             x["amount"] = s["amount"] if s else None
-            prev = prevs.get(x["id"])
-            for key in ("value", "r1", "r2", "r3", "reading_date"):
-                x["prev_" + key] = prev[key] if prev else None
     return render("readings.html", title="日常管理",
                   lead="记录各计量线的读数。抄表即当场算出该账期的应收。",
                   active="daily", subtabs=DAILY_TABS, subtab="readings",
@@ -949,58 +778,26 @@ def reading_delete(id: int = Form(...)):
 @app.get("/payments", response_class=HTMLResponse)
 def payments_page(request: Request, msg: str = "", ok: str = "", page: int = 1,
                   meter_id: str = "", date_from: str = "", date_to: str = ""):
+    mid = _int(meter_id)
     with connect() as conn:
-        meters = [dict(x) for x in conn.execute(
-            "SELECT * FROM meters WHERE level='main' AND retired_on IS NULL "
-            "ORDER BY meter_type, id")]
-        where, params = [], []
-        if meter_id:
-            where.append("p.meter_id = ?")
-            params.append(_int(meter_id))
-        if date_from:
-            where.append("p.payment_date >= ?")
-            params.append(date_from)
-        if date_to:
-            where.append("p.payment_date <= ?")
-            params.append(date_to)
-        clause = ("WHERE " + " AND ".join(where)) if where else ""
-        agg = conn.execute(
-            f"SELECT COUNT(*) n, COALESCE(SUM(p.amount),0) s FROM payments p {clause}",
-            params).fetchone()
+        main_meters = payments.active_main_meters(conn)
+        agg = payments.summary(conn, meter_id=mid, date_from=date_from, date_to=date_to)
         page, pages, pager = pager_html(
             agg["n"], page, f"meter_id={meter_id}&date_from={date_from}&date_to={date_to}")
-        rows = [dict(x) for x in conn.execute(
-            f"SELECT p.*, m.name AS meter_name, m.meter_type FROM payments p "
-            f"JOIN meters m ON p.meter_id=m.id {clause} "
-            f"ORDER BY p.payment_date DESC, p.id DESC LIMIT ? OFFSET ?",
-            params + [PAGE_SIZE, (page - 1) * PAGE_SIZE])]
-        # 上期账单读数与用量:账单自带读数时才有意义,按同一块总表往前找
-        for x in rows:
-            prev = conn.execute(
-                "SELECT reading_value FROM payments WHERE meter_id=? AND id<>? "
-                "AND reading_value IS NOT NULL AND payment_date <= ? "
-                "ORDER BY payment_date DESC, id DESC LIMIT 1",
-                (x["meter_id"], x["id"], x["payment_date"])).fetchone()
-            x["prev_reading"] = prev["reading_value"] if prev else None
-            x["period_usage"] = (x["reading_value"] - x["prev_reading"]
-                                 if x["prev_reading"] is not None
-                                 and x["reading_value"] is not None else None)
-        # 新增缴费表单:每块总表最近一次的账单读数,用来把本次读数换算成本期用量
-        prev_reading = {}
-        for m in meters:
-            last = conn.execute(
-                "SELECT reading_value FROM payments WHERE meter_id=? "
-                "AND reading_value IS NOT NULL ORDER BY payment_date DESC, id DESC LIMIT 1",
-                (m["id"],)).fetchone()
-            prev_reading[str(m["id"])] = last["reading_value"] if last else None
-        per_meter = [dict(x) for x in conn.execute(
-            "SELECT m.id, m.name, m.meter_type, COALESCE(SUM(p.amount),0) AS total "
-            "FROM meters m LEFT JOIN payments p ON p.meter_id=m.id "
-            "WHERE m.level='main' GROUP BY m.id ORDER BY m.meter_type, m.id")]
+        rows = payments.list_page(
+            conn,
+            meter_id=mid,
+            date_from=date_from,
+            date_to=date_to,
+            limit=PAGE_SIZE,
+            offset=(page - 1) * PAGE_SIZE,
+        )
+        prev_reading = payments.latest_readings(conn, [m["id"] for m in main_meters])
+        per_meter = payments.per_meter_totals(conn)
     return render("payments.html", title="日常管理",
                   lead="照水务、电力出具的账单录入:日期、总表、读数、单价、金额。系统不推算金额。",
                   active="daily", subtabs=DAILY_TABS, subtab="payments",
-                  meters=meters, rows=rows, agg=agg,
+                  meters=main_meters, rows=rows, agg=agg,
                   page=page, pages=pages, pager=pager,
                   today=date.today().isoformat(),
                   meter_id=meter_id, date_from=date_from, date_to=date_to,
@@ -1012,28 +809,26 @@ def payments_page(request: Request, msg: str = "", ok: str = "", page: int = 1,
 def payment_add(meter_id: int = Form(...), payment_date: str = Form(...),
                 reading_value: str = Form(""), unit_price: str = Form(""),
                 amount: str = Form(...), note: str = Form("")):
-    value = _float(amount)
-    if value is None:
-        return go("/payments", msg="请填写账单金额")
-    day = date_or_none(payment_date)
-    if day is None:
-        return go("/payments", msg="请填写正确的缴费日期")
     with connect() as conn:
-        meter = conn.execute("SELECT * FROM meters WHERE id=?", (meter_id,)).fetchone()
-        if not meter or meter["level"] != "main":
-            return go("/payments", msg="缴费只能记在总表上")
-        conn.execute(
-            "INSERT INTO payments(meter_id,payment_date,reading_value,unit_price,amount,note) "
-            "VALUES (?,?,?,?,?,?)",
-            (meter_id, day, _int(reading_value), _float(unit_price),
-             round(value, 2), note.strip()))
+        try:
+            value = payments.record(
+                conn,
+                meter_id=meter_id,
+                payment_date=payment_date,
+                amount=amount,
+                reading_value=reading_value,
+                unit_price=unit_price,
+                note=note,
+            )
+        except payments.PaymentRejected as e:
+            return go("/payments", msg=str(e))
     return go("/payments", ok=f"缴费记录已保存,金额 {value:.2f} 元")
 
 
 @app.post("/payments/delete")
 def payment_delete(id: int = Form(...)):
     with connect() as conn:
-        conn.execute("DELETE FROM payments WHERE id=?", (id,))
+        payments.delete(conn, id)
     return go("/payments", ok="缴费记录已删除")
 
 
@@ -1041,16 +836,14 @@ def payment_delete(id: int = Form(...)):
 
 def _query_rows(conn, type: str, household_id: str, line_id: str,
                 date_from: str, date_to: str) -> list[dict]:
-    types = ["water", "electricity"] if type == "all" else [type]
-    rows = []
-    for t in types:
-        rows += all_periods(conn, meter_type=t,
-                            household_id=_int(household_id) or None,
-                            date_from=date_from, date_to=date_to)
-    if line_id:
-        rows = [r for r in rows if str(r["line_id"]) == line_id]
-    rows.sort(key=lambda r: (r["end"], r["line_id"]))
-    return rows
+    return all_periods(
+        conn,
+        meter_type=None if type == "all" else type,
+        household_id=_int(household_id) or None,
+        line_id=_int(line_id) or None,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
 
 @app.get("/statistics", response_class=HTMLResponse)
@@ -1060,17 +853,7 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
     with connect() as conn:
         rows = _query_rows(conn, type, household_id, line_id, date_from, date_to)
         households = [dict(x) for x in conn.execute("SELECT id,name FROM households ORDER BY id")]
-        names = latest_meter_names(conn)
-        lines = []
-        for x in conn.execute(
-                "SELECT l.id, l.label, l.meter_type, h.name AS household_name "
-                "FROM lines l JOIN households h ON h.id=l.household_id ORDER BY l.id"):
-            meter_name = names.get(x["id"], "")
-            lines.append({"id": x["id"], "label": x["label"],
-                          "meter_type": x["meter_type"],
-                          "household_name": x["household_name"],
-                          "meter_name": meter_name,
-                          "display_name": x["label"] or meter_name})
+        lines = line_options(conn)
         paid_by_type = paid_to_utility(conn, date_from, date_to)
         paid_total = paid_for(conn, None if type == "all" else type, date_from, date_to)
         gaps = vacancy_usage(conn, date_from, date_to)
@@ -1106,54 +889,19 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
 def ledger_page(request: Request, household_id: str = "", type: str = "",
                 status: str = "", date_from: str = "", date_to: str = "",
                 page: int = 1):
-    """台账:全部租户的逐期应收/已收/未收,加收款流水。"""
     with connect() as conn:
         households = [dict(x) for x in conn.execute(
             "SELECT id, name FROM households ORDER BY id")]
-        view = ledger_view(conn)
-        rows = view["rows"]
-        entries = view["entries"]
-        # 收款登记:选租户后带出该户未结清的账期与欠款合计
-        owed = {}
-        for x in rows:
-            if x["settled"]:
-                continue
-            owed.setdefault(x["household_id"], []).append({
-                "start": x["period_start"], "end": x["period_end"],
-                "meter_type": x["meter_type"],
-                "usage": x["usage"], "amount": x["amount"],
-                "paid": x["paid"], "outstanding": x["outstanding"],
-            })
-        owed_total = {hid: round(sum(y["outstanding"] for y in ys), 2)
-                      for hid, ys in owed.items()}
+        q = ledger_query(
+            conn,
+            household_id=_int(household_id) or None,
+            meter_type=type,
+            status=status,
+            date_from=date_from,
+            date_to=date_to,
+        )
 
-    if household_id:
-        hh = _int(household_id)
-        rows = [x for x in rows if x["household_id"] == hh]
-        entries = [x for x in entries if x["household_id"] == hh]
-    if type:
-        rows = [x for x in rows if x["meter_type"] == type]
-    if date_from:
-        rows = [x for x in rows if x["period_end"] >= date_from]
-        entries = [x for x in entries if x["entry_date"] >= date_from]
-    if date_to:
-        rows = [x for x in rows if x["period_end"] <= date_to]
-        entries = [x for x in entries if x["entry_date"] <= date_to]
-    if status == "unpaid":
-        rows = [x for x in rows if x["paid"] <= 0.005]
-    elif status == "partial":
-        rows = [x for x in rows if x["paid"] > 0.005 and not x["settled"]]
-    elif status == "settled":
-        rows = [x for x in rows if x["settled"]]
-    rows.sort(key=lambda x: (x["period_end"], x["household_id"], x["line_id"]),
-              reverse=True)
-
-    sum_due = round(sum(x["amount"] for x in rows), 2)
-    sum_paid = round(sum(x["paid"] for x in rows), 2)
-    sum_outstanding = round(sum(x["outstanding"] for x in rows), 2)
-    net_receipts = round(sum(x["amount"] if x["kind"] == "receipt" else -x["amount"]
-                             for x in entries), 2)
-
+    rows = q["rows"]
     qs = (f"household_id={household_id}&type={type}&status={status}"
           f"&date_from={date_from}&date_to={date_to}")
     page_rows, page, pages, pager = page_slice(rows, len(rows), page, qs)
@@ -1162,12 +910,12 @@ def ledger_page(request: Request, household_id: str = "", type: str = "",
                   lead="应收、已收与未收的逐期明细,以及每一笔收款流水。",
                   active="ledger", households=households, rows=rows,
                   page_rows=page_rows, page=page, pages=pages, pager=pager,
-                  entries=entries, net_receipts=net_receipts,
+                  entries=q["entries"], net_receipts=q["net_receipts"],
                   today=date.today().isoformat(),
                   qs=qs,
-                  owed=owed, owed_total=owed_total,
-                  sum_due=sum_due, sum_paid=sum_paid,
-                  sum_outstanding=sum_outstanding,
+                  owed=q["owed"], owed_total=q["owed_total"],
+                  sum_due=q["sum_due"], sum_paid=q["sum_paid"],
+                  sum_outstanding=q["sum_outstanding"],
                   household_id=household_id, type=type, status=status,
                   date_from=date_from, date_to=date_to)
 

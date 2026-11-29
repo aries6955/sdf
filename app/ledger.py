@@ -7,9 +7,14 @@
 这样任何时刻都能从事实重算出同一个结果。
 """
 
+from .inputs import date_or_none, float_or_none
 from .reading_index import latest_meter_names
 
 EPS = 0.005
+
+
+class LedgerRejected(Exception):
+    pass
 
 
 def _entries(conn, household_id: int):
@@ -228,3 +233,97 @@ def paid_for(conn, meter_type: str = None, date_from: str = "",
 def margin_from(due: float, paid: float) -> float:
     """毛差:向租户应收减向部门缴出。两个数必须取自同一组筛选条件。"""
     return round(due - paid, 2)
+
+
+def record_receipt(
+    conn,
+    *,
+    household_id: int,
+    entry_date: str,
+    amount,
+    kind: str = "receipt",
+    note: str = "",
+) -> str:
+    value = float_or_none(amount)
+    if value is None or value <= 0:
+        raise LedgerRejected("金额要大于 0")
+    day = date_or_none(entry_date)
+    if day is None:
+        raise LedgerRejected("请填写正确的收款日期")
+    clean_kind = kind if kind in ("receipt", "refund") else "receipt"
+    if not conn.execute("SELECT 1 FROM households WHERE id=?", (household_id,)).fetchone():
+        raise LedgerRejected("租户不存在")
+    conn.execute(
+        "INSERT INTO receipts(household_id,entry_date,amount,kind,note) VALUES (?,?,?,?,?)",
+        (household_id, day, round(value, 2), clean_kind, note.strip()),
+    )
+    return clean_kind
+
+
+def delete_receipt(conn, receipt_id: int) -> None:
+    row = conn.execute("SELECT household_id FROM receipts WHERE id=?", (receipt_id,)).fetchone()
+    if not row:
+        raise LedgerRejected("记录不存在")
+    conn.execute("DELETE FROM receipts WHERE id=?", (receipt_id,))
+
+
+def ledger_query(
+    conn,
+    *,
+    household_id: int | None = None,
+    meter_type: str = "",
+    status: str = "",
+    date_from: str = "",
+    date_to: str = "",
+) -> dict:
+    view = ledger_view(conn)
+    rows = view["rows"]
+    entries = view["entries"]
+    owed: dict[int, list[dict]] = {}
+    for x in rows:
+        if x["settled"]:
+            continue
+        owed.setdefault(x["household_id"], []).append(
+            {
+                "start": x["period_start"],
+                "end": x["period_end"],
+                "meter_type": x["meter_type"],
+                "usage": x["usage"],
+                "amount": x["amount"],
+                "paid": x["paid"],
+                "outstanding": x["outstanding"],
+            }
+        )
+    owed_total = {hid: round(sum(y["outstanding"] for y in ys), 2) for hid, ys in owed.items()}
+
+    if household_id:
+        rows = [x for x in rows if x["household_id"] == household_id]
+        entries = [x for x in entries if x["household_id"] == household_id]
+    if meter_type:
+        rows = [x for x in rows if x["meter_type"] == meter_type]
+    if date_from:
+        rows = [x for x in rows if x["period_end"] >= date_from]
+        entries = [x for x in entries if x["entry_date"] >= date_from]
+    if date_to:
+        rows = [x for x in rows if x["period_end"] <= date_to]
+        entries = [x for x in entries if x["entry_date"] <= date_to]
+    if status == "unpaid":
+        rows = [x for x in rows if x["paid"] <= EPS]
+    elif status == "partial":
+        rows = [x for x in rows if x["paid"] > EPS and not x["settled"]]
+    elif status == "settled":
+        rows = [x for x in rows if x["settled"]]
+    rows.sort(key=lambda x: (x["period_end"], x["household_id"], x["line_id"]), reverse=True)
+
+    return {
+        "rows": rows,
+        "entries": entries,
+        "owed": owed,
+        "owed_total": owed_total,
+        "sum_due": round(sum(x["amount"] for x in rows), 2),
+        "sum_paid": round(sum(x["paid"] for x in rows), 2),
+        "sum_outstanding": round(sum(x["outstanding"] for x in rows), 2),
+        "net_receipts": round(
+            sum(x["amount"] if x["kind"] == "receipt" else -x["amount"] for x in entries), 2
+        ),
+    }

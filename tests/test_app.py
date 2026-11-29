@@ -498,11 +498,11 @@ def test_three_phase_zero_base_shows_three_zeros(client):
 def test_new_household_meter_last_reading(client):
     """可选表清单:退租后显示退租读数;新表显示装表基数;标题已改。"""
     from app.db import connect
-    from app.main import _meters_brief
+    from app.meters import brief_list
 
     _with_period(client)  # 分水A 已抄到 130,但还被甲占用
     with connect() as conn:
-        brief = {m["name"]: m for m in _meters_brief(conn)}
+        brief = {m["name"]: m for m in brief_list(conn)}
     assert brief["分水A"]["last_value"] == 130
     assert brief["分水A"]["last_source"] == "最近抄表"
 

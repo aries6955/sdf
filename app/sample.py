@@ -74,7 +74,7 @@ def clear_all(conn) -> None:
 
 def load_sample(conn) -> None:
     """清空后写入一套可核对的示例数据。全部经应用层的真实写入路径,不走平行实现。"""
-    from . import readings, tenancy
+    from . import ledger, meters, payments, readings, tenancy
 
     clear_all(conn)
     conn.execute("INSERT INTO settings(key,value) VALUES ('property_name',?)", (PROPERTY,))
@@ -86,13 +86,17 @@ def load_sample(conn) -> None:
     ids: dict[str, int] = {}
     for name, mtype, level, main, phase in METERS:
         b = BASES.get(name)
-        parts = b[2] if b and len(b) > 2 else (None, None, None)
-        cur = conn.execute(
-            "INSERT INTO meters(name,meter_type,level,main_meter_id,phase,base_value,"
-            "base_r1,base_r2,base_r3,installed_on) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (name, mtype, level, ids.get(main) if main else None, phase,
-             b[1] if b else None, *parts, b[0] if b else "2025-01-01"))
-        ids[name] = cur.lastrowid
+        ids[name] = meters.create(
+            conn,
+            name=name,
+            meter_type=mtype,
+            level=level,
+            main_meter_id=ids.get(main) if main else None,
+            phase=phase,
+            installed_on=b[0] if b else "2025-01-01",
+            base_value=b[1] if b else None,
+            base_parts=b[2] if b and len(b) > 2 else None,
+        )
 
     lines: dict[str, int] = {}
     for hh_name, move_in, seats in TAKEOVERS:
@@ -125,17 +129,33 @@ def load_sample(conn) -> None:
                     seats=[(_meter(conn, ids, "103水表"), _split(145), 5.50, "")])
 
     for meter, d, rv, up, amount, note in PAYMENTS:
-        conn.execute(
-            "INSERT INTO payments(meter_id,payment_date,reading_value,unit_price,amount,note) "
-            "VALUES (?,?,?,?,?,?)", (ids[meter], d, rv, up, amount, note))
+        payments.record(
+            conn,
+            meter_id=ids[meter],
+            payment_date=d,
+            reading_value=rv,
+            unit_price=up,
+            amount=amount,
+            note=note,
+        )
 
     # 张三先交 200 元,再退 20 元(演示先欠先冲与退款)
-    conn.execute(
-        "INSERT INTO receipts(household_id,entry_date,amount,kind,note) VALUES (?,?,?,?,?)",
-        (hh["张三"], "2025-03-10", 200.00, "receipt", "微信转账"))
-    conn.execute(
-        "INSERT INTO receipts(household_id,entry_date,amount,kind,note) VALUES (?,?,?,?,?)",
-        (hh["张三"], "2025-03-20", 20.00, "refund", "抹零"))
+    ledger.record_receipt(
+        conn,
+        household_id=hh["张三"],
+        entry_date="2025-03-10",
+        amount=200.00,
+        kind="receipt",
+        note="微信转账",
+    )
+    ledger.record_receipt(
+        conn,
+        household_id=hh["张三"],
+        entry_date="2025-03-20",
+        amount=20.00,
+        kind="refund",
+        note="抹零",
+    )
 
 
 def _meter(conn, ids, name):

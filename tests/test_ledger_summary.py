@@ -98,3 +98,30 @@ def test_paid_spans_matches_paid_periods(env):
     spans = {(x["household_id"], x["start"], x["end"]) for x in paid_spans(c)}
     per = {(k, p["start"], p["end"]) for k in hh.values() for p in paid_periods(c, k)}
     assert spans == per
+
+
+def test_record_delete_receipt_and_ledger_query(env):
+    from app.ledger import LedgerRejected, delete_receipt, ledger_query, record_receipt
+
+    c, hh = env
+    with pytest.raises(LedgerRejected):
+        record_receipt(c, household_id=hh["甲"], entry_date="2025-02-05", amount="0")
+    with pytest.raises(LedgerRejected):
+        record_receipt(c, household_id=hh["甲"], entry_date="2025-13-99", amount="100")
+    with pytest.raises(LedgerRejected):
+        record_receipt(c, household_id=9999, entry_date="2025-02-05", amount="100")
+
+    kind = record_receipt(c, household_id=hh["甲"], entry_date="2025-02-10", amount="100")
+    assert kind == "receipt"
+    q_partial = ledger_query(c, status="partial")
+    assert len(q_partial["rows"]) == 1
+    assert q_partial["rows"][0]["household_id"] == hh["甲"]
+    assert q_partial["owed_total"][hh["甲"]] == 200.0
+    assert q_partial["owed_total"][hh["乙"]] == 500.0
+    assert q_partial["net_receipts"] == 100.0
+
+    rid = q_partial["entries"][0]["id"]
+    delete_receipt(c, rid)
+    assert ledger_query(c, status="unpaid")["owed_total"][hh["甲"]] == 300.0
+    with pytest.raises(LedgerRejected):
+        delete_receipt(c, rid)

@@ -132,3 +132,132 @@ def predecessors(conn, rows) -> dict:
         prev_of[r["id"]] = last.get(key)
         last[key] = r
     return {r["id"]: prev_of.get(r["id"]) for r in rows}
+
+
+def open_line_snapshots(conn) -> tuple[list[dict], dict[int, list[dict]]]:
+    lines_all = [
+        dict(x)
+        for x in conn.execute(
+            "SELECT l.*, h.name AS household_name FROM lines l "
+            "JOIN households h ON h.id=l.household_id "
+            "WHERE l.move_out_date IS NULL ORDER BY l.id"
+        )
+    ]
+    meters_of = {
+        m["line_id"]: m for m in conn.execute("SELECT * FROM meters WHERE line_id IS NOT NULL")
+    }
+    lasts = {
+        r["line_id"]: r
+        for r in conn.execute(
+            "SELECT * FROM readings r WHERE r.id = (SELECT r2.id FROM readings r2 "
+            "WHERE r2.line_id = r.line_id ORDER BY r2.reading_date DESC, r2.id DESC LIMIT 1)"
+        )
+    }
+    for line in lines_all:
+        last = lasts.get(line["id"])
+        meter = meters_of.get(line["id"])
+        line["meter"] = meter
+        line["last_date"] = last["reading_date"] if last else line["move_in_date"]
+        line["last_value"] = last["value"] if last else line["move_in_value"]
+        parts = tuple(last[k] for k in ("r1", "r2", "r3")) if last else (None,) * 3
+        if all(p is not None for p in parts):
+            line["last_parts"] = parts
+            line["last_parts_source"] = "上次读数"
+        elif meter is not None and all(meter[k] is not None for k in ("base_r1", "base_r2", "base_r3")):
+            line["last_parts"] = tuple(meter[k] for k in ("base_r1", "base_r2", "base_r3"))
+            line["last_parts_source"] = "装表读数"
+        else:
+            line["last_parts"] = (None,) * 3
+            line["last_parts_source"] = ""
+        line["last_price"] = last["tenant_price"] if last else 0.0
+    lines_sorted = sorted(lines_all, key=lambda x: x["last_date"])
+    by_household: dict[int, list[dict]] = {}
+    for line in lines_sorted:
+        by_household.setdefault(line["household_id"], []).append(line)
+    return lines_sorted, by_household
+
+
+def line_options(conn) -> list[dict]:
+    names = latest_meter_names(conn)
+    out = []
+    for x in conn.execute(
+        "SELECT l.id, l.household_id, l.meter_type, l.label, l.move_out_date, "
+        "h.name AS household_name FROM lines l "
+        "JOIN households h ON h.id=l.household_id ORDER BY l.id"
+    ):
+        meter_name = names.get(x["id"], "")
+        out.append(
+            {
+                **dict(x),
+                "meter_name": meter_name,
+                "display_name": x["label"] or meter_name,
+            }
+        )
+    return out
+
+
+def _history_filter(
+    household_id: int | None = None,
+    line_id: int | None = None,
+    date_from: str = "",
+    date_to: str = "",
+) -> tuple[str, list]:
+    rwhere, rparams = ["r.kind <> 'switch_base'"], []
+    if household_id:
+        rwhere.append("l.household_id = ?")
+        rparams.append(household_id)
+    if line_id:
+        rwhere.append("r.line_id = ?")
+        rparams.append(line_id)
+    if date_from:
+        rwhere.append("r.reading_date >= ?")
+        rparams.append(date_from)
+    if date_to:
+        rwhere.append("r.reading_date <= ?")
+        rparams.append(date_to)
+    return "WHERE " + " AND ".join(rwhere), rparams
+
+
+def history_count(
+    conn,
+    *,
+    household_id: int | None = None,
+    line_id: int | None = None,
+    date_from: str = "",
+    date_to: str = "",
+) -> int:
+    clause, params = _history_filter(household_id, line_id, date_from, date_to)
+    return conn.execute(
+        f"SELECT COUNT(*) FROM readings r JOIN lines l ON r.line_id=l.id {clause}",
+        params,
+    ).fetchone()[0]
+
+
+def history_page(
+    conn,
+    *,
+    household_id: int | None = None,
+    line_id: int | None = None,
+    date_from: str = "",
+    date_to: str = "",
+    limit: int,
+    offset: int,
+) -> list[dict]:
+    clause, params = _history_filter(household_id, line_id, date_from, date_to)
+    rows = [
+        dict(x)
+        for x in conn.execute(
+            f"SELECT r.*, l.household_id, l.meter_type, l.label, h.name AS household_name, "
+            f"m.name AS meter_name, m.phase, m.line_id AS m_line "
+            f"FROM readings r JOIN lines l ON r.line_id=l.id "
+            f"JOIN households h ON h.id=l.household_id JOIN meters m ON r.meter_id=m.id "
+            f"{clause} ORDER BY r.reading_date DESC, r.id DESC LIMIT ? OFFSET ?",
+            params + [limit, offset],
+        )
+    ]
+    prevs = predecessors(conn, rows)
+    for x in rows:
+        prev = prevs.get(x["id"])
+        for key in ("value", "r1", "r2", "r3", "reading_date"):
+            x["prev_" + key] = prev[key] if prev else None
+    return rows

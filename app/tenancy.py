@@ -4,6 +4,7 @@
 HTTP 路由与示例数据是这条 seam 的两个 adapter,因此示例数据不再自带一套平行实现。
 """
 
+from .meters import assign_error
 from .reading_index import last_of_meter, readings_on_line
 from .readings import ReadingRejected, insert
 
@@ -11,16 +12,9 @@ from .readings import ReadingRejected, insert
 def move_in(conn, *, household_id: int, start_date: str, seats) -> list[int]:
     """入住:每条座位(meter, parts, price, label)开一条计量线并记入户读数。返回新建的线号。"""
     for meter, parts, _price, _label in seats:
-        if meter["level"] != "sub":
-            raise ReadingRejected(f"「{meter['name']}」是总表,不能分配给租户")
-        if meter["retired_on"]:
-            raise ReadingRejected(f"「{meter['name']}」已换下,不能分配")
-        if meter["line_id"]:
-            raise ReadingRejected(f"「{meter['name']}」现在有人在用,请先给上一任退租")
-        # 有分表挂在它下面的表是汇总口径,租户不能直接用
-        if conn.execute("SELECT 1 FROM meters WHERE main_meter_id=?",
-                        (meter["id"],)).fetchone():
-            raise ReadingRejected(f"「{meter['name']}」下面挂着分表,是总表口径,不能分配给租户")
+        err = assign_error(conn, meter)
+        if err:
+            raise ReadingRejected(err)
         last = last_of_meter(conn, meter["id"])
         if last and parts[0] < last["value"]:
             raise ReadingRejected(

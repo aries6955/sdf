@@ -603,3 +603,30 @@ def test_version_shown_on_login_and_shell(client):
 
     assert f"v{__version__}" in client.get("/login").text
     assert f"v{__version__}" in client.get("/").text
+
+
+def test_households_page_carries_both_modal_payloads(client):
+    import json
+    import re
+
+    _with_period(client)
+    html = client.get("/households").text
+    blobs = [json.loads(b) for b in re.findall(r"var data = (\{.*?\});", html, re.S)]
+    key = str(_hid("甲"))
+    shares = [b for b in blobs if isinstance(b, dict) and set(b) == {key}]
+    info = next(b for b in shares if isinstance(b[key], dict))
+    out = next(b for b in shares if isinstance(b[key], list))
+    payload = info[key]
+    assert payload["start"] == "2025-01-01"
+    assert [x["meter"] for x in payload["lines"]] == ["分水A"]
+    assert out[key][0]["meter_name"] == "分水A"
+    assert out[key][0]["move_in_value"] == 100
+
+
+def test_password_accepts_non_ascii(client, monkeypatch):
+    monkeypatch.setenv("SDF_PASSWORD", "中文密码")
+    ok = client.post("/login", data={"password": "中文密码"}, follow_redirects=False)
+    assert ok.status_code == 303
+    bad = client.post("/login", data={"password": "中文密玛"}, follow_redirects=False)
+    assert bad.status_code == 303
+    assert bad.headers["location"].startswith("/login?msg=")

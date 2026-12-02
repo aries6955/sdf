@@ -1,3 +1,4 @@
+import hmac
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -136,9 +137,9 @@ SUPER_PASSWORD = os.environ.get("SDF_SUPER_PASSWORD", "")
 
 def verify_password(given: str) -> tuple[bool, bool]:
     """返回 (是否通过, 是否为超级密码)。"""
-    if SUPER_PASSWORD and given == SUPER_PASSWORD:
+    if SUPER_PASSWORD and hmac.compare_digest(given.encode(), SUPER_PASSWORD.encode()):
         return True, True
-    return given == password_from_config(), False
+    return hmac.compare_digest(given.encode(), password_from_config().encode()), False
 
 
 def _looks_broken(text: str) -> bool:

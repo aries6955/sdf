@@ -609,7 +609,13 @@ def test_households_page_carries_both_modal_payloads(client):
     import json
     import re
 
-    _with_period(client)
+    _basic(client)
+    _add_meter(client, "分水B", base="200")
+    late = _mid("分水B")
+    client.post("/households/edit",
+                data={"id": str(_hid("甲")), "note": "",
+                      "meter_ids": str(late), f"base_{late}": "200", f"price_{late}": "5"},
+                follow_redirects=False)
     html = client.get("/households").text
     blobs = [json.loads(b) for b in re.findall(r"var data = (\{.*?\});", html, re.S)]
     key = str(_hid("甲"))
@@ -618,15 +624,15 @@ def test_households_page_carries_both_modal_payloads(client):
     out = next(b for b in shares if isinstance(b[key], list))
     payload = info[key]
     assert payload["start"] == "2025-01-01"
-    assert [x["meter"] for x in payload["lines"]] == ["分水A"]
-    assert out[key][0]["meter_name"] == "分水A"
+    assert [x["meter"] for x in payload["lines"]] == ["分水A", "分水B"]
+    assert [x["meter_name"] for x in out[key]] == ["分水A", "分水B"]
     assert out[key][0]["move_in_value"] == 100
 
 
 def test_password_accepts_non_ascii(client, monkeypatch):
     monkeypatch.setenv("SDF_PASSWORD", "中文密码")
     ok = client.post("/login", data={"password": "中文密码"}, follow_redirects=False)
-    assert ok.status_code == 303
+    assert ok.headers["location"] == "/"
     bad = client.post("/login", data={"password": "中文密玛"}, follow_redirects=False)
     assert bad.status_code == 303
     assert bad.headers["location"].startswith("/login?msg=")

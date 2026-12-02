@@ -30,14 +30,6 @@ class ReadingRejected(Exception):
     """读数不被接受。消息含用户可见的中文文案。"""
 
 
-def _int(value):
-    return int_or_none(value)
-
-
-def _float(value, default=None):
-    return float_or_none(value, default)
-
-
 def _line(conn, line_id):
     line = get_line(conn, line_id)
     if line is None:
@@ -62,11 +54,11 @@ def parts_of(form, meter, prefix: str = "value"):
     phase = meter["phase"] if meter is not None else "single"
     blank = "三相电表需要分别填写三个读数" if phase == "three" else "请填写读数"
     if phase == "three":
-        parts = [_int(form.get(n, "")) for n in names[1:]]
+        parts = [int_or_none(form.get(n, "")) for n in names[1:]]
         if any(p is None or p < 0 for p in parts):
             raise ReadingRejected(blank)
         return sum(parts), parts[0], parts[1], parts[2]
-    value = _int(form.get(names[0], ""))
+    value = int_or_none(form.get(names[0], ""))
     if value is None or value < 0:
         raise ReadingRejected(blank)
     return value, None, None, None
@@ -166,7 +158,7 @@ def change(conn, reading_id: int, form) -> None:
     if reading_date is None:
         raise ReadingRejected("请填写正确的抄表日期")
     value, r1, r2, r3 = parts_of(form, meter)
-    price = _float(form.get("tenant_price", ""), row["tenant_price"])
+    price = float_or_none(form.get("tenant_price", ""), row["tenant_price"])
     prev, nxt = neighbours(conn, row["line_id"], row["reading_date"], reading_id)
     if prev and prev["meter_id"] == row["meter_id"] and (
             value < prev["value"] or reading_date <= prev["reading_date"]):

@@ -17,7 +17,6 @@ def get_line(conn, line_id: int):
     return conn.execute("SELECT * FROM lines WHERE id = ?", (line_id,)).fetchone()
 
 
-
 def segment_usage(rows, start_row, end_row) -> int:
     """start_row 之后到 end_row(含)的用量,跨表分段累加。"""
     usage = 0
@@ -115,7 +114,6 @@ def all_periods(conn, meter_type: str = None, household_id: int = None,
                          "settled": s["settled"] if s else False})
     rows.sort(key=lambda r: (r["end"], r["line_id"]))
     return rows
-
 
 
 def period_of(conn, line_id: int, period_end: str):

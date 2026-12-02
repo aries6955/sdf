@@ -37,3 +37,11 @@
 审查 `reviewer`、实现 `worker`、探索 `scout`。`claude-code`/`codex-exec` 是外部 CLI,需本机安装,不是 Pi 子代理。
 
 `reviewer` 没有 shell,也不读提交区间:要审已提交的 diff,先 `git diff` 落成文件再给它路径。
+
+## 文档索引
+
+- 规格:`docs/specs/0.1-as-built.md`(已实现行为)、`docs/specs/0.2-optimize.md`(本轮范围)
+- 不做清单:`docs/out-of-scope/0.2-optimize.md`
+- 关键决策:`docs/adr/0012-tenancy-is-the-only-ownership-source.md`、`docs/adr/0014-billing-periods-span-meter-changes.md`、`docs/adr/0015-billing-happens-on-reading.md`、`docs/adr/0026-lock-is-per-line.md`
+- 部署手册:`docs/deployment-guide.md`
+- 验证命令:`scripts/check.py`

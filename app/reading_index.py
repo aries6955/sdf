@@ -173,7 +173,7 @@ def open_line_snapshots(conn) -> tuple[list[dict], dict[int, list[dict]]]:
             line["last_parts"] = (None,) * 3
             line["last_parts_source"] = ""
         line["last_price"] = last["tenant_price"] if last else 0.0
-    lines_sorted = sorted(lines_all, key=lambda x: x["last_date"])
+    lines_sorted = sorted(lines_all, key=lambda x: (x["last_date"], x["id"]))
     by_household: dict[int, list[dict]] = {}
     for line in lines_sorted:
         by_household.setdefault(line["household_id"], []).append(line)

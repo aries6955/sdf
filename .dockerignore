@@ -18,6 +18,9 @@ docs/
 .scratch/
 .agents/
 .claude/
+.pi/
+.dune-baseline.json
+.env
 skills-lock.json
 DESIGN.md
 GLOSSARY.md

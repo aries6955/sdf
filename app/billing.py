@@ -17,16 +17,6 @@ def get_line(conn, line_id: int):
     return conn.execute("SELECT * FROM lines WHERE id = ?", (line_id,)).fetchone()
 
 
-def open_lines(conn, household_id: int = None):
-    sql = ("SELECT l.*, h.name AS household_name FROM lines l "
-           "JOIN households h ON l.household_id = h.id WHERE l.move_out_date IS NULL")
-    params = []
-    if household_id is not None:
-        sql += " AND l.household_id = ?"
-        params.append(household_id)
-    return conn.execute(sql + " ORDER BY l.household_id, l.meter_type, l.id", params).fetchall()
-
-
 
 def segment_usage(rows, start_row, end_row) -> int:
     """start_row 之后到 end_row(含)的用量,跨表分段累加。"""

@@ -11,11 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from . import backup, ledger, meters, payments, readings, tenancy
-from .billing import (
-    all_periods,
-    open_lines,
-    vacancy_usage,
-)
+from .billing import all_periods, vacancy_usage
 from .db import connect, get_setting, init_db, set_setting
 from .inputs import date_or_none, float_or_none, int_or_none, str_or_none
 from .ledger import (
@@ -24,7 +20,6 @@ from .ledger import (
     margin_from,
     paid_for,
     paid_spans,
-    paid_to_utility,
 )
 from .pages import PAGE_SIZE, flash, go, page_slice
 from .pages import pager as pager_html
@@ -35,6 +30,7 @@ from .reading_index import (
     latest_meter_names,
     line_options,
     open_line_snapshots,
+    open_lines,
 )
 from .sample import clear_all, load_sample
 from .views import render
@@ -152,14 +148,6 @@ def _looks_broken(text: str) -> bool:
     if "\ufffd" in text:
         return True
     return any("\u00c0" <= ch <= "\u00ff" for ch in text)
-
-
-def _int(value: str):
-    return int_or_none(value)
-
-
-def _float(value: str, default=None):
-    return float_or_none(value, default)
 
 
 # ---------- 登录 ----------
@@ -312,29 +300,21 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
             "SELECT l.household_id, COUNT(*) FROM meters m JOIN lines l ON l.id=m.line_id "
             "WHERE l.move_out_date IS NULL GROUP BY l.household_id").fetchall())
         meter_rows = meters.brief_list(conn)
-        # 退租弹窗要的每条在线:线名、当前表、上次读数
-        out_lines = {}
+        out_lines, info = {}, {}
         for x in rows:
+            live = [dict(ln) for ln in conn.execute(
+                "SELECT * FROM lines WHERE household_id=? AND move_out_date IS NULL "
+                "ORDER BY id", (x["id"],))]
             out_lines[x["id"]] = [
-                {**dict(ln), "meter_name": names.get(ln["id"], "")}
-                for ln in conn.execute(
-                    "SELECT * FROM lines WHERE household_id=? AND move_out_date IS NULL "
-                    "ORDER BY id", (x["id"],))]
-        # 修改弹窗要的只读信息:名称、备注、最早入住日期
-        info = {}
-        for x in rows:
-            first = conn.execute(
-                "SELECT MIN(move_in_date) FROM lines "
-                "WHERE household_id=? AND move_out_date IS NULL", (x["id"],)).fetchone()[0]
+                {**ln, "meter_name": names.get(ln["id"], "")} for ln in live]
             info[x["id"]] = {
-                "name": x["name"], "note": x["note"] or "", "start": first or "",
+                "name": x["name"], "note": x["note"] or "",
+                "start": min((ln["move_in_date"] for ln in live), default=""),
                 "lines": [{"label": ln["label"] or "—",
                            "meter_type": ln["meter_type"],
                            "meter": names.get(ln["id"], "—"),
                            "value": ln["move_in_value"]}
-                          for ln in conn.execute(
-                              "SELECT * FROM lines WHERE household_id=? AND move_out_date IS NULL "
-                              "ORDER BY id", (x["id"],))],
+                          for ln in live],
             }
     return render("households.html", title="系统设置", lead="维护租户名单,并为租户办理入住与退租。",
                   active="households", subtabs=SYS_TABS, subtab="households", rows=rows, line_counts=line_counts,
@@ -378,7 +358,7 @@ def receipt_delete(id: int = Form(...), back: str = Form("")):
 def _seats_from_form(form, conn):
     """读出表单里勾选的表与各自的读数/单价/线名。返回 (seats, 错误文案)。"""
     seats = []
-    for mid in (m for m in (_int(x) for x in form.getlist("meter_ids")) if m):
+    for mid in (m for m in (int_or_none(x) for x in form.getlist("meter_ids")) if m):
         meter = conn.execute(
             "SELECT m.*, l.id AS line_id FROM meters m "
             "LEFT JOIN lines l ON l.id = m.line_id AND l.move_out_date IS NULL "
@@ -390,7 +370,7 @@ def _seats_from_form(form, conn):
         except readings.ReadingRejected:
             return None, f"表「{meter['name']}」需要填写入住读数"
         # 单价必填:留空会让第一次抄表按 0 计费,账单直接变成 0 元
-        price = _float(form.get(f"price_{mid}", ""), None)
+        price = float_or_none(form.get(f"price_{mid}", ""), None)
         if price is None:
             return None, f"表「{meter['name']}」请填写租户单价"
         if price < 0:
@@ -439,7 +419,7 @@ async def household_edit(request: Request):
     名称与入住日期不可改:它们已经写进每条计量线与账单。新补的表从今天起单独算。
     """
     form = await request.form()
-    hh_id = _int(form.get("id"))
+    hh_id = int_or_none(form.get("id"))
     note = str(form.get("note", "")).strip()
     with connect() as conn:
         row = conn.execute("SELECT * FROM households WHERE id=?", (hh_id,)).fetchone()
@@ -467,7 +447,7 @@ async def household_checkout(request: Request):
     结算只要求算清差异,不要求尾款已收;未收部分留在台账里继续追。
     """
     form = await request.form()
-    hh_id = _int(form.get("id"))
+    hh_id = int_or_none(form.get("id"))
     out_date = str(form.get("move_out_date", ""))
     if not hh_id:
         return go("/households", msg="缺租户编号")
@@ -582,7 +562,7 @@ async def switch_add(request: Request):
     本次账期的用量按段累加。旧表退休,新表接管该线。
     """
     form = await request.form()
-    old_id, new_id = _int(form.get("old_meter_id")), _int(form.get("new_meter_id"))
+    old_id, new_id = int_or_none(form.get("old_meter_id")), int_or_none(form.get("new_meter_id"))
     switch_date = str(form.get("switch_date", ""))
     note = str(form.get("note", "")).strip()
     if not old_id or not new_id:
@@ -629,8 +609,8 @@ def readings_page(request: Request, msg: str = "", ok: str = "", edit: int = 0,
                   line_id: str = "", household_id: str = "",
                   date_from: str = "", date_to: str = "", page: int = 1):
     today = date.today().isoformat()
-    hh_filter = _int(household_id)
-    line_filter = _int(line_id)
+    hh_filter = int_or_none(household_id)
+    line_filter = int_or_none(line_id)
     with connect() as conn:
         lines_sorted, by_household = open_line_snapshots(conn)
         all_lines = line_options(conn)
@@ -686,15 +666,15 @@ def _reading_jobs(form) -> list[tuple[dict, str, str]]:
     date_s = str_or_none(form.get("reading_date")) or ""
     note = str_or_none(form.get("note")) or ""
     if form.get("line_id"):
-        return [({"line_id": _int(form.get("line_id")),
-                  "meter_id": _int(form.get("meter_id")),
+        return [({"line_id": int_or_none(form.get("line_id")),
+                  "meter_id": int_or_none(form.get("meter_id")),
                   "prefix": "value",
-                  "price": _float(form.get("tenant_price", ""), None)}, date_s, note)]
+                  "price": float_or_none(form.get("tenant_price", ""), None)}, date_s, note)]
     jobs, seen = [], set()
     for key in form:
         if not key.startswith("value_"):
             continue
-        line_id = _int(key[len("value_"):].partition("_")[0])
+        line_id = int_or_none(key[len("value_"):].partition("_")[0])
         if not line_id or line_id in seen:
             continue
         seen.add(line_id)
@@ -703,9 +683,9 @@ def _reading_jobs(form) -> list[tuple[dict, str, str]]:
         if not any(str_or_none(form.get(n)) for n in readings.field_names(prefix)):
             continue
         jobs.append({"line_id": line_id,
-                     "meter_id": _int(form.get(f"meter_{line_id}")),
+                     "meter_id": int_or_none(form.get(f"meter_{line_id}")),
                      "prefix": prefix,
-                     "price": _float(form.get(f"price_{line_id}", ""), None)})
+                     "price": float_or_none(form.get(f"price_{line_id}", ""), None)})
     return [(j, date_s, note) for j in jobs]
 
 
@@ -743,7 +723,7 @@ async def reading_add(request: Request):
 async def reading_edit(request: Request):
     """改读数。已开始收款的账期锁死,须先删收款;入户读数不可改(它是租期起点)。"""
     form = await request.form()
-    rid = _int(form.get("id"))
+    rid = int_or_none(form.get("id"))
     back = _readings_back(form)
     with connect() as conn:
         try:
@@ -778,7 +758,7 @@ def reading_delete(id: int = Form(...)):
 @app.get("/payments", response_class=HTMLResponse)
 def payments_page(request: Request, msg: str = "", ok: str = "", page: int = 1,
                   meter_id: str = "", date_from: str = "", date_to: str = ""):
-    mid = _int(meter_id)
+    mid = int_or_none(meter_id)
     with connect() as conn:
         main_meters = payments.active_main_meters(conn)
         agg = payments.summary(conn, meter_id=mid, date_from=date_from, date_to=date_to)
@@ -839,8 +819,8 @@ def _query_rows(conn, type: str, household_id: str, line_id: str,
     return all_periods(
         conn,
         meter_type=None if type == "all" else type,
-        household_id=_int(household_id) or None,
-        line_id=_int(line_id) or None,
+        household_id=int_or_none(household_id) or None,
+        line_id=int_or_none(line_id) or None,
         date_from=date_from,
         date_to=date_to,
     )
@@ -854,7 +834,6 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
         rows = _query_rows(conn, type, household_id, line_id, date_from, date_to)
         households = [dict(x) for x in conn.execute("SELECT id,name FROM households ORDER BY id")]
         lines = line_options(conn)
-        paid_by_type = paid_to_utility(conn, date_from, date_to)
         paid_total = paid_for(conn, None if type == "all" else type, date_from, date_to)
         gaps = vacancy_usage(conn, date_from, date_to)
 
@@ -881,7 +860,7 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
                   total_amount=total_amount, total_paid=total_paid,
                   total_outstanding=total_outstanding,
                   paid_total=paid_total,
-                  paid_by_type=paid_by_type, margin=margin_value,
+                  margin=margin_value,
                   gaps=gaps, gap_usage=gap_usage)
 
 
@@ -894,7 +873,7 @@ def ledger_page(request: Request, household_id: str = "", type: str = "",
             "SELECT id, name FROM households ORDER BY id")]
         q = ledger_query(
             conn,
-            household_id=_int(household_id) or None,
+            household_id=int_or_none(household_id) or None,
             meter_type=type,
             status=status,
             date_from=date_from,

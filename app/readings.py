@@ -18,7 +18,6 @@ from .ledger import span_hit, touched_by_reading
 from .reading_index import neighbours
 
 # 表单字段名的唯一主人。调用方只给前缀,分相后缀由这里补。
-FORM_PARTS = ("value", "value_1", "value_2", "value_3")
 SWITCH_PARTS = ("switch_out", "switch_base")
 
 

@@ -134,15 +134,18 @@ def predecessors(conn, rows) -> dict:
     return {r["id"]: prev_of.get(r["id"]) for r in rows}
 
 
+def open_lines(conn, household_id: int = None):
+    sql = ("SELECT l.*, h.name AS household_name FROM lines l "
+           "JOIN households h ON l.household_id = h.id WHERE l.move_out_date IS NULL")
+    params = []
+    if household_id is not None:
+        sql += " AND l.household_id = ?"
+        params.append(household_id)
+    return conn.execute(sql + " ORDER BY l.household_id, l.meter_type, l.id", params).fetchall()
+
+
 def open_line_snapshots(conn) -> tuple[list[dict], dict[int, list[dict]]]:
-    lines_all = [
-        dict(x)
-        for x in conn.execute(
-            "SELECT l.*, h.name AS household_name FROM lines l "
-            "JOIN households h ON h.id=l.household_id "
-            "WHERE l.move_out_date IS NULL ORDER BY l.id"
-        )
-    ]
+    lines_all = [dict(x) for x in open_lines(conn)]
     meters_of = {
         m["line_id"]: m for m in conn.execute("SELECT * FROM meters WHERE line_id IS NOT NULL")
     }

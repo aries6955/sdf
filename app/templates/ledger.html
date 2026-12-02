@@ -47,7 +47,7 @@
     var hint=document.getElementById('rc-hint');
     var box=document.getElementById('rc-bills'), title=document.getElementById('rc-bills-title');
     var body=box.querySelector('[data-rc-lines]');
-    var types={{ {'water': type_name('water'), 'electricity': type_name('electricity')}|tojson }};
+    var types={{ type_names|tojson }};
     var owed={{ owed|tojson }}, totals={{ owed_total|tojson }};
     if(!sel) return;
     var touched=false;

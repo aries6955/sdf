@@ -32,7 +32,7 @@ def test_meters_have_no_owner_column(client):
 
 def test_ownership_comes_from_open_line(client):
     _basic(client)
-    from app.billing import open_lines
+    from app.reading_index import open_lines
     conn = db.connect()
     lines = open_lines(conn, _hid("甲"))
     conn.close()

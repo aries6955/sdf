@@ -32,27 +32,24 @@ ICONS = {
     "coin": '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><circle cx="12" cy="12" r="2.6"/>',
 }
 
-LOGOMARK = (
-    '<svg class="logomark" viewBox="0 0 32 32" role="img" aria-label="水电费管理">'
-    '<defs><linearGradient id="sdf-logo" x1="0" y1="0" x2="1" y2="1">'
+_LOGO_BODY = (
+    '<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1">'
     '<stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#0ea5e9"/>'
     "</linearGradient></defs>"
-    '<rect width="32" height="32" rx="9" fill="url(#sdf-logo)"/>'
+    '<rect width="32" height="32" rx="9" fill="url(#{gid})"/>'
     '<path d="M16 5.4c4.4 5.7 7 9.2 7 12.2a7 7 0 0 1-14 0c0-3 2.6-6.5 7-12.2Z" fill="#fff"/>'
     '<path d="M16.4 12.2 11.2 20h3.5l-1.1 4.4 5.4-8h-3.5Z" fill="#4f46e5"/>'
-    "</svg>"
+)
+
+LOGOMARK = (
+    '<svg class="logomark" viewBox="0 0 32 32" role="img" aria-label="水电费管理">'
+    + _LOGO_BODY.format(gid="sdf-logo") + "</svg>"
 )
 
 # 浏览器标签页图标:与侧栏同一枚水+电的标识,不再用 💧 emoji
 FAVICON = "data:image/svg+xml," + quote(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
-    '<stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#0ea5e9"/>'
-    "</linearGradient></defs>"
-    '<rect width="32" height="32" rx="9" fill="url(#g)"/>'
-    '<path d="M16 5.4c4.4 5.7 7 9.2 7 12.2a7 7 0 0 1-14 0c0-3 2.6-6.5 7-12.2Z" fill="#fff"/>'
-    '<path d="M16.4 12.2 11.2 20h3.5l-1.1 4.4 5.4-8h-3.5Z" fill="#4f46e5"/>'
-    "</svg>"
+    + _LOGO_BODY.format(gid="g") + "</svg>"
 )
 
 TYPE_NAMES = {"water": "水", "electricity": "电"}
@@ -80,6 +77,7 @@ _env.globals.update(
     type_tag=lambda k: f'<span class="tag {k}">{TYPE_NAMES.get(k, "")}</span>',
     level_name=lambda k: LEVEL_NAMES.get(k, ""),
     kind_name=lambda k: KIND_NAMES.get(k, ""),
+    type_names=TYPE_NAMES,
     money=lambda v: f"{(v or 0):,.2f}",
 )
 

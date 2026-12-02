@@ -108,7 +108,7 @@
 
   // 修改租户:同一个弹窗形态,名称与入住日期只读
   var data = {{ info|tojson }};
-  var types = {{ {'water': type_name('water'), 'electricity': type_name('electricity')}|tojson }};
+  var types = {{ type_names|tojson }};
   var host = document.getElementById('editHousehold');
   function closeEdit(){ host.hidden = true; }
   function openEdit(id){
@@ -171,7 +171,7 @@
 <script>
 (function(){
   var data = {{ out_lines|tojson }};
-  var types = {{ {'water': type_name('water'), 'electricity': type_name('electricity')}|tojson }};
+  var types = {{ type_names|tojson }};
   var host = document.getElementById('checkoutModal');
   var tpl = document.getElementById('checkoutTpl');
 

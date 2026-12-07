@@ -81,10 +81,13 @@
   document.addEventListener('click', function(e){
     if (e.defaultPrevented || e.button !== 0) return;
     var link = e.target.closest('a[href]');
-    if (link && link.getAttribute('href').indexOf('#') < 0) remember(link.href);
+    if (!link) return;
+    if (link.getAttribute('href').indexOf('#') >= 0) return;      // 锚点交给浏览器
+    if (pathOf(link.href) !== location.pathname) return;         // 跳别的页从顶部开始
+    remember(link.href);
   }, true);
   document.addEventListener('submit', function(e){
-    remember(e.target.action || location.href);
+    remember(location.href);   // 表单都回本页:用提交前的路径,不是 action
   }, true);
 
   var raw = sessionStorage.getItem(KEY);

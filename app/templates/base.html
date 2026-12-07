@@ -7,7 +7,6 @@
 <title>{{ title }} - 水电费管理</title>
 <link rel="icon" href="{{ favicon }}">
 <link rel="stylesheet" href="/static/style.css">
-<script src="/static/confirm.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主内容</a>
@@ -67,70 +66,38 @@
   </div>
 </div>
 {% if flash %}
-{# 操作结果一律弹窗:页面顶部横幅在长页面上会被推出视口,等于没提示 #}
-<div class="confirmwrap" id="flashModal">
-  <div class="confirmbox {{ 'okbox' if flash[0] == 'ok' else '' }}"
-       role="{{ 'status' if flash[0] == 'ok' else 'alertdialog' }}"
-       aria-modal="true" aria-labelledby="flashTitle">
-    <h3 id="flashTitle">{{ '操作已完成' if flash[0] == 'ok' else '操作没有成功' }}</h3>
-    <p class="confirmtext">{{ flash[1] }}</p>
-    <div class="actions">
-      <button type="button" data-flash-close>知道了</button>
-    </div>
-  </div>
-</div>
-<script>
-(function(){
-  var host = document.getElementById('flashModal');
-  if(!host) return;
-  var isOk = host.querySelector('.okbox') !== null;
-  function close(){ host.remove(); }
-  host.addEventListener('click', function(e){
-    if(e.target === host || e.target.closest('[data-flash-close]')) close();
-  });
-  document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape' || e.key === 'Enter') close();
-  });
-  if(isOk) setTimeout(close, 2200);   // 成功不挡路,自动收起
-  var btn = host.querySelector('[data-flash-close]');
-  if(btn) btn.focus({preventScroll:true});
-})();
-</script>
+<div class="flash {{ flash[0] }}" role="{{ 'status' if flash[0] == 'ok' else 'alert' }}">{{ flash[1] }}</div>
 {% endif %}
 <script>
 (function(){
-  // 提交筛选/保存后停在原地:整页刷新会跳回顶部,这里还原提交前的位置。
-  // 优先锚定提交按钮所在的那条筛选栏(表格上方),结果行数变化时也不会跑偏。
-  var KEY = 'sdf_anchor';
-  var full = function(box){ return box.getBoundingClientRect().top + window.scrollY; };
+  // 提交/跳转后整页会回到顶部,这里把滚动位置原样带回来。
+  var KEY = 'sdf_scroll';
+  function pathOf(url){ var a = document.createElement('a'); a.href = url; return a.pathname; }
+  function remember(url){
+    sessionStorage.setItem(KEY, JSON.stringify({p: pathOf(url), y: Math.round(window.scrollY)}));
+  }
 
+  document.addEventListener('click', function(e){
+    if (e.defaultPrevented || e.button !== 0) return;
+    var link = e.target.closest('a[href]');
+    if (link && link.getAttribute('href').indexOf('#') < 0) remember(link.href);
+  }, true);
   document.addEventListener('submit', function(e){
-    var btn = e.target.querySelector('button[type="submit"]');
-    var bar = btn && btn.closest('.filterbar');
-    var box = bar || btn && btn.closest('section');
-    sessionStorage.setItem(KEY, JSON.stringify({
-      path: location.pathname,
-      sel: bar ? '.filterbar' : 'section',
-      y: box ? Math.round(full(box)) : Math.round(window.scrollY)
-    }));
+    remember(e.target.action || location.href);
   }, true);
 
   var raw = sessionStorage.getItem(KEY);
   if (!raw) return;
   sessionStorage.removeItem(KEY);
   var saved;
-  try { saved = JSON.parse(raw); } catch (e) { return; }
-  if (!saved || saved.path !== location.pathname) return;
+  try { saved = JSON.parse(raw); } catch (err) { return; }
+  if (!saved || saved.p !== location.pathname) return;
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-
+  var root = document.documentElement;
   var restore = function(){
-    var now = 0;
-    if (saved.sel === '.filterbar'){
-      var el = document.querySelector('.filterbar');
-      if (el) now = Math.round(full(el));
-    }
-    // 有锚点就滚到锚点原位置,否则退回保存的绝对位置
-    window.scrollTo({top: now || saved.y, left: 0, behavior: 'instant'});
+    root.style.scrollBehavior = 'auto';   // 否则 CSS 的 smooth 会把还原变成一段滑动
+    window.scrollTo(0, saved.y);
+    root.style.scrollBehavior = '';
   };
   if (document.readyState === 'complete') requestAnimationFrame(restore);
   else window.addEventListener('load', function(){ requestAnimationFrame(restore); });

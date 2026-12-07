@@ -9,12 +9,12 @@
   </div>
   <div class="tablewrap">
     <table>
-      <thead><tr><th>表名</th><th>类型</th><th>级别</th><th>所属总表</th><th>当前租户</th><th class="num">装表读数</th><th>状态</th><th>操作</th></tr></thead>
+      <thead><tr><th>表名</th><th>类型</th><th>级别</th><th>所属总表</th><th>当前租户</th><th class="num">装表读数</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>
       <tbody>
-        {% if not rows %}<tr><td colspan="8" class="empty">还没有表,点上方「新增表」添加。</td></tr>{% endif %}
+        {% if not rows %}<tr><td colspan="9" class="empty">还没有表,点上方「新增表」添加。</td></tr>{% endif %}
         {% for x in rows %}
         {% if editing and editing.id == x.id %}
-        <tr class="editrow"><td colspan="8">
+        <tr class="editrow"><td colspan="9">
           <form method="post" action="/meters/edit">
             <input type="hidden" name="id" value="{{ x.id }}">
             <div class="formgrid tight">
@@ -94,13 +94,14 @@
             {% elif x.base_value is not none %}{{ '{:,}'.format(x.base_value) }}{% else %}—{% endif %}
           </td>
           <td>{% if x.retired_on %}<span class="tag muted">已换下 {{ x.retired_on }}</span>{% elif x.line_id %}<span class="tag ok">在用</span>{% else %}<span class="tag warn">空置</span>{% endif %}</td>
+          <td class="wrap">{{ x.note or '—' }}</td>
           <td><div class="rowactions">
             <a class="btn ghost small" href="/meters?edit={{ x.id }}">修改</a>
             {% if not x.retired_on %}
             <a class="btn ghost small" href="/meters?swap={{ x.id }}#swap">换表</a>
             {% endif %}
             {% if x.can_delete %}
-            <form method="post" action="/meters/delete" data-confirm="确定删除空白表「{{ x.name }}」?该表没有任何读数与账单,删除后不可恢复。">
+            <form method="post" action="/meters/delete">
               <input type="hidden" name="id" value="{{ x.id }}">
               <button class="danger small" type="submit">删除</button></form>
             {% endif %}

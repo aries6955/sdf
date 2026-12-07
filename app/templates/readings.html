@@ -159,7 +159,7 @@
               <button class="ghost small editonly" type="button" data-cancel hidden>取消</button>
               {% endif %}
               {% if x.kind == 'periodic' and x.can_edit %}
-              <form method="post" action="/readings/delete" data-confirm="撤回这条抄表?前后账期会重算。">
+              <form method="post" action="/readings/delete">
                 <input type="hidden" name="id" value="{{ x.id }}"><button class="danger small view" type="submit">撤回</button></form>
               {% endif %}
               {% if x.amount and x.amount > 0.005 and not x.settled %}

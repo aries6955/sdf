@@ -153,16 +153,16 @@ def test_statistics_shows_three_phase_readings(client):
     assert "100 / 100 / 100" in html and "120 / 130 / 140" in html
 
 
-def test_confirm_is_a_card_not_browser_dialog(client):
-    """确认走页面内的卡片,不再用浏览器原生 confirm。"""
+def test_saves_without_confirmation_or_alert(client):
     from tests.conftest import _add, _add_meter, _move_in
     _add_meter(client, "分水A", base="100")
     _move_in(client, "甲", [("分水A", 100, 5)])
     _add(client, "分水A", "2025-02-01", 130)
     html = client.get("/readings").text
-    assert 'data-confirm="撤回这条抄表?前后账期会重算。"' in html
     assert "return confirm(" not in html
-    assert "/static/confirm.js" in html
+    assert "confirm.js" not in html, "不该加载二次确认脚本"
+    assert "data-confirm=" not in html, "不该留无人消费的确认属性"
+    assert 'id="flashModal"' not in html, "操作结果不该再弹窗"
 
 
 def test_partial_payment_keeps_receipt_entry_on_every_page(client):

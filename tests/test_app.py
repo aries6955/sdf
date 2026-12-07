@@ -177,15 +177,24 @@ def test_nav_has_no_adjustments_or_switches(client):
 
 
 def test_meters_page_has_swap_section(client):
+    from tests.conftest import _add_meter
     _basic(client)
+    _add_meter(client, "分水备注", base="0", note="楼道水表")
     html = client.get("/meters").text
     assert "换表" in html
     assert "不切断账期" in html
+    assert '<th>备注</th>' in html, "表列表要显示备注"
+    assert "楼道水表" in html
 
 
 def test_household_page_has_new_household_form(client):
-    from tests.conftest import _add_meter
+    import sqlite3
+
     _with_period(client)
+    conn = sqlite3.connect(db.DB_PATH)
+    conn.execute("UPDATE households SET note=? WHERE id=?", ("甲住户", _hid("甲")))
+    conn.commit()
+    conn.close()
     # 新建租户是名单上方的按钮 + 弹窗,不再是独立卡片
     _add_meter(client, "分电三相", kind="electricity", phase="three", base="100/100/100")
     html = client.get("/households").text
@@ -196,6 +205,9 @@ def test_household_page_has_new_household_form(client):
     assert 'name="price_' in html and 'value="' in html
     assert 'placeholder="留空=沿用上次"' not in html
     assert "退租" in html
+    assert ' required' not in html.split('name="price_')[1].split('>')[0], "未勾选的表不该拦提交"
+    assert '<th>备注</th>' in html
+    assert "甲住户" in html, "租户列表要显示备注"
 
 
 def test_tenant_can_only_pick_sub_meters(client):
@@ -321,8 +333,7 @@ def test_readings_filter_lives_in_record_card(client):
     assert "filterbar" in block(html, "抄表记录")
 
 
-def test_new_tenant_requires_unit_price(client):
-    """单价必须填:留空会让第一次抄表按 0 计费。"""
+def test_checked_meter_requires_unit_price(client):
     from tests.conftest import _hid, _mid
     _add_meter(client, "分水A", base="100")
     # 不填 price_<id>
@@ -335,9 +346,25 @@ def test_new_tenant_requires_unit_price(client):
     assert "请填写租户单价" in loc, loc
     assert _hid("没单价") is None, "该拒绝,不留半个租户"
 
-    # 表单里单价框标记必填
     html = client.get("/households").text
-    assert 'placeholder="必填"' in html
+    assert 'placeholder="选中后必填"' in html
+
+    _add_meter(client, "分水B", base="200")
+    ok = client.post("/households/add", data={
+        "name": "只选A", "start_date": "2025-01-01",
+        "meter_ids": [_mid("分水A")],
+        f"base_{_mid('分水A')}": "100", f"price_{_mid('分水A')}": "5"},
+        follow_redirects=False)
+    assert _hid("只选A") is not None, unquote(ok.headers["location"])
+
+
+def test_scroll_position_is_restored_after_save(client):
+    html = client.get("/meters").text
+    assert "sdf_scroll" in html
+    assert "window.scrollTo(0, saved.y)" in html
+    assert "saved.p !== location.pathname" in html, "只还原到同一页,不拿别页的位置"
+    assert "root.style.scrollBehavior = 'auto'" in html, "还原不能走 smooth 动画"
+    assert "sdf_anchor" not in html, "旧锚点方案已移除"
 
 
 def test_meter_type_tags_have_water_and_electricity_styles(client):
@@ -385,19 +412,17 @@ def test_ledger_totals_on_top_filter_in_detail_and_receipt_shows_bills(client):
     assert "自动带出欠款合计" in html
 
 
-def test_errors_show_in_modal_not_top_banner(client):
-    """操作失败用弹窗讲清楚;成功只留顶部一条提示,不打断。"""
+def test_errors_and_success_show_in_banner(client):
     from tests.conftest import _mid
     _basic(client)                                  # 甲 入住 分水A 100
     lid = _one("select id from lines where move_out_date is null")["id"]
-    # 读数小于上次:应拒绝并弹窗
     r = client.get(client.post("/readings/add", data={
         "household_id": "1", "reading_date": "2025-02-01",
         "value_%d" % lid: "50", "meter_%d" % lid: str(_mid("分水A")),
         "price_%d" % lid: "10"}, follow_redirects=False).headers["location"]
     )
-    assert 'id="flashModal"' in r.text and "操作没有成功" in r.text
-    assert 'class="flash' not in r.text, "不该再有顶部横幅"
+    assert 'class="flash err"' in r.text and "本次读数 50 小于前一条读数" in r.text
+    assert 'id="flashModal"' not in r.text
 
     # 成功:顶部提示,不弹窗
     loc = client.post("/readings/add", data={
@@ -405,8 +430,8 @@ def test_errors_show_in_modal_not_top_banner(client):
         "value_%d" % lid: "130", "meter_%d" % lid: str(_mid("分水A")),
         "price_%d" % lid: "10"}, follow_redirects=False).headers["location"]
     ok = client.get(loc)
-    assert 'id="flashModal"' in ok.text and "操作已完成" in ok.text
-    assert 'role="alertdialog"' not in ok.text, "成功不该走告警弹窗"
+    assert 'class="flash ok"' in ok.text and "已保存 1 块表的抄表" in ok.text
+    assert 'id="flashModal"' not in ok.text, "不该有提示弹窗"
 
 
 def test_all_filter_pages_use_the_same_compact_bar(client):

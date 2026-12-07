@@ -55,6 +55,7 @@ SYS_TABS = [("households", "/households", "租户"),
             ("init", "/init", "设置")]
 DAILY_TABS = [("readings", "/readings", "抄表"),
               ("payments", "/payments", "缴费")]
+LINE_LABEL_MAX_CHARS = 20
 
 @app.middleware("http")
 async def no_store_html(request: Request, call_next):
@@ -297,9 +298,6 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
         line_counts = dict(conn.execute(
             "SELECT household_id, COUNT(*) FROM lines WHERE move_out_date IS NULL "
             "GROUP BY household_id").fetchall())
-        meter_counts = dict(conn.execute(
-            "SELECT l.household_id, COUNT(*) FROM meters m JOIN lines l ON l.id=m.line_id "
-            "WHERE l.move_out_date IS NULL GROUP BY l.household_id").fetchall())
         meter_rows = meters.brief_list(conn)
         out_lines, info = {}, {}
         for x in rows:
@@ -319,7 +317,7 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
             }
     return render("households.html", title="系统设置", lead="维护租户名单,并为租户办理入住与退租。",
                   active="households", subtabs=SYS_TABS, subtab="households", rows=rows, line_counts=line_counts,
-                  meter_counts=meter_counts, meters=meter_rows, info=info,
+                  meters=meter_rows, info=info,
                   out_lines=out_lines, ledgers=ledgers, today=date.today().isoformat(),
                   flash=flash(msg, ok))
 
@@ -377,6 +375,8 @@ def _seats_from_form(form, conn):
         if price < 0:
             return None, f"表「{meter['name']}」的单价不能是负数"
         label = str(form.get(f"label_{mid}", "")).strip()
+        if len(label) > LINE_LABEL_MAX_CHARS:
+            return None, f"表「{meter['name']}」的线名最多 {LINE_LABEL_MAX_CHARS} 字"
         seats.append((meter, parts, price, label))
     return seats, None
 

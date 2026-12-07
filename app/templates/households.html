@@ -9,10 +9,10 @@
   </div>
   <div class="tablewrap">
     <table>
-      <thead><tr><th>租户名称</th><th>备注</th><th>在用计量线</th><th class="num">分表</th><th class="num">应收</th><th class="num">已收</th><th class="num">欠款</th><th class="num">预收余额</th><th>操作</th></tr></thead>
+      <thead><tr><th>租户名称</th><th>备注</th><th>在用计量线</th><th class="num">应收</th><th class="num">已收</th><th class="num">欠款</th><th class="num">预收余额</th><th>操作</th></tr></thead>
       <tbody>
         {% if not rows %}
-        <tr><td colspan="9" class="empty">还没有租户,点上方「新建租户」添加。</td></tr>
+        <tr><td colspan="8" class="empty">还没有租户,点上方「新建租户」添加。</td></tr>
         {% endif %}
         {% for x in rows %}
         {% set led = ledgers.get(x.id) %}
@@ -22,7 +22,6 @@
           <td>{% set lines = out_lines.get(x.id) or [] %}{% if lines %}
             <div class="linelist">{% for ln in lines %}<span class="tag muted">{{ ln.label or ln.meter_name or '—' }}</span>{% endfor %}</div>
             {% else %}<span class="tag muted">无</span>{% endif %}</td>
-          <td class="num">{% if meter_counts.get(x.id) %}{{ meter_counts[x.id] }} 块{% else %}—{% endif %}</td>
           <td class="num">{{ money(led.total_due) if led else '0.00' }}</td>
           <td class="num">{{ money(led.total_paid) if led else '0.00' }}</td>
           <td class="num">

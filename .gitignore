@@ -5,9 +5,8 @@ data.sqlite3
 .pytest_cache/
 data.sqlite3.bak*
 
-# .scratch/ 按 AGENTS.md 约定是 issue/spec 的存放处,需要入库;
-# 只忽略零散草稿,保留 spec.md 与 issues/。
-.scratch/*/notes/
+# .scratch/ 是 AI 代理的 issue/spec 草稿区,只在本机使用,不入库。
+.scratch/
 
 # 本地临时目录:服务日志与截图,不入库
 .tmp/
@@ -21,3 +20,9 @@ data/
 
 # IDE 本地工作区
 .openidea/
+
+# AI 代理工具配置与产物:与本项目运行无关,不入库
+.agents/
+.claude/
+.pi/
+skills-lock.json

@@ -28,7 +28,7 @@
 
 ## Agent skills
 
-- Issue tracker:`.scratch/<feature-slug>/` 下的 markdown。`docs/agents/issue-tracker.md`
+- Issue tracker:`.scratch/<feature-slug>/` 下的 markdown(只在本机,不入库)。`docs/agents/issue-tracker.md`
 - Triage labels:`docs/agents/triage-labels.md`
 - Domain docs:`docs/agents/domain.md`
 

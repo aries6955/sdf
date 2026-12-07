@@ -19,7 +19,9 @@
         <tr>
           <td>{{ x.name }}</td>
           <td class="wrap">{{ x.note or '—' }}</td>
-          <td>{% if line_counts.get(x.id) %}<span class="tag accent">{{ line_counts[x.id] }} 条</span>{% else %}<span class="tag muted">无</span>{% endif %}</td>
+          <td>{% set lines = out_lines.get(x.id) or [] %}{% if lines %}
+            <div class="linelist">{% for ln in lines %}<span class="tag muted">{{ ln.label or ln.meter_name or '—' }}</span>{% endfor %}</div>
+            {% else %}<span class="tag muted">无</span>{% endif %}</td>
           <td class="num">{% if meter_counts.get(x.id) %}{{ meter_counts[x.id] }} 块{% else %}—{% endif %}</td>
           <td class="num">{{ money(led.total_due) if led else '0.00' }}</td>
           <td class="num">{{ money(led.total_paid) if led else '0.00' }}</td>

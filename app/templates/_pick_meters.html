@@ -5,6 +5,7 @@
 {% macro pick_table(meters, today, title="该住户使用哪几块表") %}
 <div class="card-section">
   <p class="card-section-title">{{ title }}</p>
+  <p class="hint">线名是这块表在这个租户名下的叫法,抄表、账单与台账里用它区分同户的多块表。留空则用表名。</p>
   <div class="tablewrap">
     <table>
       <thead><tr><th style="width:48px">选用</th><th>表</th><th>类型</th><th class="num">最近读数</th><th class="num">入住读数</th><th class="num">单价</th><th>线名</th></tr></thead>
@@ -44,7 +45,7 @@
             {% endif %}
           </td>
           <td class="num"><input type="number" step="0.0001" min="0" name="price_{{ m.id }}" value="{{ m.last_price if m.last_price is not none else '' }}" placeholder="选中后必填" aria-label="{{ m.name }} 单价"></td>
-          <td><input name="label_{{ m.id }}" placeholder="如 1 号房" aria-label="{{ m.name }} 线名"></td>
+          <td><input name="label_{{ m.id }}" placeholder="如 厨房水表" aria-label="{{ m.name }} 线名"></td>
         </tr>
       {% endfor %}
       </tbody>

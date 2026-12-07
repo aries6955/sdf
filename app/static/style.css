@@ -441,6 +441,7 @@ tr.editrow .base-row [id^="editBaseSingle-"] { flex: 0 0 130px; }
 @media (max-width: 620px) { tr.editrow .formgrid { grid-template-columns: 1fr; } }
 .rowactions { display: flex; gap: 6px; align-items: center; justify-content: center; }
 .rowactions form { display: inline; margin: 0; }
+.linelist { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; max-width: 220px; }
 .pager { display: flex; gap: 6px; justify-content: flex-end; align-items: center; padding: 14px 0 0; flex-wrap: wrap; }
 .pager .pageno { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 4px; }
 

@@ -26,3 +26,14 @@ data/
 .claude/
 .pi/
 skills-lock.json
+
+# 文档、测试、开发脚本与质量基线:只在本机维护,不入库。
+# 仓库只收运行必须的文件 —— 应用代码、依赖、容器与配置模板。
+/docs/
+/tests/
+/scripts/
+/AGENTS.md
+/README.md
+/DESIGN.md
+/GLOSSARY.md
+/.dune-baseline.json

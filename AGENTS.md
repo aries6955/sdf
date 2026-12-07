@@ -8,22 +8,16 @@
 
 ## 进程纪律
 
-**只结束自己启动的进程**,按 PID 或端口精确停,不按进程名匹配。
+**只结束自己启动的进程**,按 PID 或端口精确停,不按进程名匹配。开发期用 `--reload` 起,改代码后必须重启。
 
-- 停服务 `uv run python scripts/stop_server.py <端口>`;开发期用 `--reload` 起,改代码后必须重启
-- 无头截图用 `scripts/shot.py`(独立 `--user-data-dir`,只结束自己的 PID)
-- 要看登录后的页面:`uv run python scripts/dump_page.py /readings --shot`
-  (带登录态、内联样式与 JS;`--click 'button[data-edit]'` 可验证靠 JS 展开的状态)。
-  Git Bash 下加 `MSYS_NO_PATHCONV=1`,否则 `/readings` 会被转成 Windows 路径
-- 产物落 `.tmp/`,每次覆盖同名文件;取文件前看 mtime,别读到上一轮的旧页面
-- 服务日志:`/tmp/sdf-server.log`。页面没跟着改,先看它有没有 reload 失败
+停服务、无头截图、看登录后的页面,用法见 `scripts/stop_server.py`、`scripts/shot.py`、`scripts/dump_page.py` 的 docstring。Git Bash 下 `dump_page.py` 要加 `MSYS_NO_PATHCONV=1`,否则 `/readings` 会被转成 Windows 路径。
+
+产物落 `.tmp/`,取文件前看 mtime;服务日志 `/tmp/sdf-server.log`,页面没跟着改先看它有没有 reload 失败。
 
 ## 改前先读
 
 - 计费或账务 → `GLOSSARY.md` + 相关 `docs/adr/`。绕开会重新引入双份归属(`ADR-0012`)或账单被拆成两张(`ADR-0014`)
-- 动样式(字号/颜色/间距/圆角/阴影/表格对齐)→ **先读 `DESIGN.md`** 的 Tokens 与「对齐铁律」。
-  字号只有 `--fs-*` 七档,颜色只用 `--ink/--ink-2/--muted/--brand*` 等变量;
-  `scripts/check.py` 会拦下写死的 `font-size: 13.7px` 和 `color: #xxxxxx`。改完同步该文件
+- 动样式 → `DESIGN.md` 的 Tokens 与「对齐铁律」,改完同步该文件
 - 页面结构(卡片顺序、筛选条位置、弹窗)→ `DESIGN.md` 的「筛选条」「弹窗」「提示」三节
 
 ## Agent skills

@@ -7,6 +7,7 @@
 <title>{{ title }} - 水电费管理</title>
 <link rel="icon" href="{{ favicon }}">
 <link rel="stylesheet" href="/static/style.css">
+<script>if ('scrollRestoration' in history) history.scrollRestoration = 'manual';</script>
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主内容</a>
@@ -92,15 +93,14 @@
   var saved;
   try { saved = JSON.parse(raw); } catch (err) { return; }
   if (!saved || saved.p !== location.pathname) return;
-  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   var root = document.documentElement;
-  var restore = function(){
+  function restore(){
     root.style.scrollBehavior = 'auto';   // 否则 CSS 的 smooth 会把还原变成一段滑动
     window.scrollTo(0, saved.y);
     root.style.scrollBehavior = '';
-  };
-  if (document.readyState === 'complete') requestAnimationFrame(restore);
-  else window.addEventListener('load', function(){ requestAnimationFrame(restore); });
+  }
+  restore();                              // 解析期就滚,不等 load,否则会先闪一下顶部
+  if (document.readyState !== 'complete') window.addEventListener('load', restore);
 })();
 </script>
 </body>

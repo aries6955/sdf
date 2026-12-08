@@ -1,9 +1,21 @@
 {% extends "base.html" %}
 {% block body %}
+{% if scope == 'payment' %}
+<p class="hint">部门缴费是照水务、电力账单手填的事实,系统不推算。这里按缴费日期与总表查询,可与上面的租户应收对比。</p>
+
+<div class="stats">
+  <div class="stat tone-brand"><div class="k">缴费笔数</div><div class="v">{{ pay_count }}<span class="u"> 笔</span></div></div>
+  <div class="stat tone-violet"><div class="k">缴费合计</div><div class="v">{{ money(pay_total) }}<span class="u"> 元</span></div></div>
+  {% if type == 'all' %}
+  <div class="stat tone-water"><div class="k">水费</div><div class="v">{{ money(pay_by_type.water) }}<span class="u"> 元</span></div></div>
+  <div class="stat tone-amber"><div class="k">电费</div><div class="v">{{ money(pay_by_type.electricity) }}<span class="u"> 元</span></div></div>
+  {% endif %}
+</div>
+{% else %}
 <p class="hint">账期按抄表日期划分。「账期起 / 止」筛选的是每条账期的结束日期。缴费与收费按同一日期区间各自筛选,不做周期对齐假设。</p>
 
 <div class="stats">
-  <div class="stat tone-sky"><div class="k">水用量</div><div class="v">{{ '{:,}'.format(total_water) }}</div></div>
+  <div class="stat tone-water"><div class="k">水用量</div><div class="v">{{ '{:,}'.format(total_water) }}</div></div>
   <div class="stat tone-amber"><div class="k">电用量</div><div class="v">{{ '{:,}'.format(total_elec) }}</div></div>
   <div class="stat tone-violet"><div class="k">向租户应收</div><div class="v">{{ money(total_amount) }}<span class="u"> 元</span></div></div>
   <div class="stat tone-positive"><div class="k">向租户已收</div><div class="v">{{ money(total_paid) }}<span class="u"> 元</span></div></div>
@@ -28,17 +40,29 @@
   </div>
 </section>
 {% endif %}
+{% endif %}
 
 <section class="card">
-  <h2>账期明细 · 第 {{ page }} 页(共 {{ pages }} 页)</h2>
+  <h2>{{ '部门缴费明细' if scope == 'payment' else '账期明细' }} · 第 {{ page }} 页(共 {{ pages }} 页)</h2>
 <div class="filterbar">
   <form method="get" action="/statistics">
+    <div class="field"><label for="s-scope">统计对象</label>
+      <select id="s-scope" name="scope">
+        <option value="tenant"{% if scope != 'payment' %} selected{% endif %}>租户账期</option>
+        <option value="payment"{% if scope == 'payment' %} selected{% endif %}>部门缴费</option>
+      </select></div>
     <div class="field"><label for="s-type">统计范围</label>
       <select id="s-type" name="type">
         <option value="all"{% if type == 'all' %} selected{% endif %}>水 + 电</option>
         <option value="water"{% if type == 'water' %} selected{% endif %}>只看水</option>
         <option value="electricity"{% if type == 'electricity' %} selected{% endif %}>只看电</option>
       </select></div>
+    {% if scope == 'payment' %}
+    <div class="field"><label for="s-meter">总表</label>
+      <select id="s-meter" name="meter_id"><option value="">全部总表</option>
+        {% for m in main_meters %}<option value="{{ m.id }}"{% if meter_id == m.id|string %} selected{% endif %}>{{ m.name }} · {{ type_name(m.meter_type) }}</option>{% endfor %}
+      </select></div>
+    {% else %}
     <div class="field"><label for="s-hh">租户</label>
       <select id="s-hh" name="household_id"><option value="">全部租户</option>
         {% for x in households %}<option value="{{ x.id }}"{% if household_id == x.id|string %} selected{% endif %}>{{ x.name }}</option>{% endfor %}
@@ -47,16 +71,49 @@
       <select id="s-line" name="line_id"><option value="">全部计量线</option>
         {% for x in lines %}<option value="{{ x.id }}"{% if line_id == x.id|string %} selected{% endif %}>{{ x.household_name }} · {{ type_name(x.meter_type) }}{% if x.meter_name %} · {{ x.meter_name }}{% endif %}</option>{% endfor %}
       </select></div>
-    <div class="field"><label for="s-from">账期起</label><input id="s-from" type="date" name="date_from" value="{{ date_from }}"></div>
-    <div class="field"><label for="s-to">账期止</label><input id="s-to" type="date" name="date_to" value="{{ date_to }}"></div>
+    {% endif %}
+    <div class="field"><label for="s-from">{{ '缴费日期起' if scope == 'payment' else '账期起' }}</label><input id="s-from" type="date" name="date_from" value="{{ date_from }}"></div>
+    <div class="field"><label for="s-to">{{ '缴费日期止' if scope == 'payment' else '账期止' }}</label><input id="s-to" type="date" name="date_to" value="{{ date_to }}"></div>
     <div class="actions">
       <button type="submit">查询</button>
-      {% if household_id or line_id or date_from or date_to or type != 'all' %}
+      {% if household_id or line_id or meter_id or date_from or date_to or type != 'all' %}
       <a class="btn ghost" href="/statistics">重置</a>{% endif %}
       <a class="btn ghost" href="/statistics/pdf?{{ qs }}">导出 PDF</a>
     </div>
   </form>
 </div>
+{% if scope == 'payment' %}
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>缴费日期</th><th>总表</th><th>类型</th><th class="num">上期读数</th><th class="num">账单读数</th><th class="num">本期用量</th><th class="num">账单单价</th><th class="num">金额(元)</th><th>备注</th></tr></thead>
+      <tbody>
+        {% if not pay_rows %}<tr><td colspan="9" class="empty">没有符合条件的缴费记录。</td></tr>{% endif %}
+        {% for x in pay_rows %}
+        <tr>
+          <td>{{ x.payment_date }}</td>
+          <td>{{ x.meter_name }}</td>
+          <td>{{ type_tag(x.meter_type)|safe }}</td>
+          <td class="num">{{ '{:,}'.format(x.prev_reading) if x.prev_reading is not none else '—' }}</td>
+          <td class="num">{{ '{:,}'.format(x.reading_value) if x.reading_value is not none else '—' }}</td>
+          <td class="num">{{ '{:,}'.format(x.period_usage) if x.period_usage is not none else '—' }}</td>
+          <td class="num">{{ x.unit_price if x.unit_price is not none else '—' }}</td>
+          <td class="num">{{ money(x.amount) }}</td>
+          <td class="wrap">{{ x.note or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if pay_rows %}
+      <tfoot>
+        <tr>
+          <th colspan="7">本页合计</th>
+          <th class="num">{{ money(pay_rows|sum(attribute='amount')) }}</th>
+          <th></th>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+{% else %}
   <div class="tablewrap">
     <table>
       <thead><tr><th>租户</th><th>类型</th><th>线名</th><th>账期起</th><th>账期止</th><th class="num">上期读数</th><th class="num">本期读数</th><th class="num">用量</th><th class="num">单价</th><th class="num">应收(元)</th><th class="num">已收(元)</th><th class="num">未收(元)</th><th>状态</th></tr></thead>
@@ -95,6 +152,7 @@
       {% endif %}
     </table>
   </div>
+{% endif %}
   {{ pager | safe }}
 </section>
 {% endblock %}

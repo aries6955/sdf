@@ -30,12 +30,14 @@
   --negative-soft: #fef3f2;
 
   /* ---------- 表类型与状态底色 ---------- */
-  --water-bg: #dbeafe;
-  --water-ink: #1e40af;
-  --water-line: #bfdbfe;
+  --water-bg: #dcfce7;
+  --water-ink: #166534;
+  --water-line: #bbf7d0;
   --electric-bg: #fee2e2;
   --electric-ink: #b91c1c;
   --electric-line: #fecaca;
+  --chart-water: #15803d;
+  --chart-electricity: #b91c1c;
   --line-strong: #b9c4d6;
   --danger-line: #fecdca;
   --danger-line-strong: #fda29b;
@@ -283,6 +285,7 @@ body.collapsed .sidebar .ver { text-align: center; padding: 10px 0 0; }
 .tone-amber   { --tone-bg: #fff8ec; --tone-line: #fbe8c8; --tone-ink: #8a5a08; --tone-ink-2: #8a5a08; }
 .tone-rose    { --tone-bg: #fff1f3; --tone-line: #ffdbe1; --tone-ink: #9f1239; --tone-ink-2: #b8264a; }
 .tone-positive{ --tone-bg: #eefaf3; --tone-line: #d2f2df; --tone-ink: #05603a; --tone-ink-2: #0a7a4b; }
+.tone-water   { --tone-bg: #ecfdf5; --tone-line: #c7f0d8; --tone-ink: #15803d; --tone-ink-2: #1a7f45; }
 .tone-negative{ --tone-bg: #fef3f2; --tone-line: #fbdcd8; --tone-ink: #9f1c14; --tone-ink-2: #b42318; }
 .stats.compact { gap: 12px; }
 .stats.compact .stat { padding: 13px 15px; border-radius: var(--radius-md); }
@@ -476,31 +479,6 @@ tr.editrow .base-row [id^="editBaseSingle-"] { flex: 0 0 130px; }
 .actionbar { display: flex; gap: 8px; align-items: center; margin: 0 0 14px; flex-wrap: wrap; }
 
 /* ---------- Home ---------- */
-.stepcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(216px, 1fr)); gap: 14px; }
-.stepcard {
-  display: flex; align-items: flex-start; gap: 12px;
-  padding: 16px 17px; border: 1px solid var(--line); border-radius: var(--radius-lg);
-  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm);
-  transition: border-color 120ms, transform 120ms, box-shadow 120ms, background-color 120ms;
-}
-.stepcard:hover {
-  border-color: var(--brand-line); background: var(--brand-tint);
-  transform: translateY(-2px); box-shadow: var(--shadow-md);
-  text-decoration: none;
-}
-.stepico {
-  width: 34px; height: 34px; flex: none; display: grid; place-items: center;
-  border-radius: 10px; background: var(--brand-soft); color: var(--brand);
-}
-.stepbody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.stepk { font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
-.stepv {
-  font-size: var(--fs-2xl); font-weight: 700; line-height: 1.25;
-  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
-}
-.stepv.warn { color: var(--negative); }
-.stepv i { font-size: var(--fs-sm); font-style: normal; font-weight: 500; color: var(--muted); }
-.steps { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-md); }
 ul.plain li { margin: 4px 0; }
 .quickrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 14px; }
@@ -516,7 +494,7 @@ ul.plain li { margin: 4px 0; }
   border-color: var(--brand); text-decoration: none;
   transform: translateY(-2px); box-shadow: var(--shadow-md);
 }
-/* 快捷卡是行动入口:实心图标 + 右侧箭头,与数据卡(.stat/.stepcard)区分开 */
+/* 快捷卡是行动入口:实心图标 + 右侧箭头,与数据卡(.stat/.plot)区分开 */
 .quickrow .mark {
   width: 42px; height: 42px; flex: none; display: grid; place-items: center;
   border-radius: 12px; background: var(--brand); color: var(--on-brand);
@@ -524,6 +502,33 @@ ul.plain li { margin: 4px 0; }
 .quickrow a .qtext { flex: 1; min-width: 0; }
 .quickrow .go { flex: none; color: var(--brand); font-size: var(--fs-xl); line-height: 1; }
 .quickrow small { display: block; color: var(--ink-2); font-weight: 400; font-size: var(--fs-sm); margin-top: 3px; }
+
+/* ---------- 首页用量柱状图 ---------- */
+.plot {
+  display: flex; align-items: stretch; justify-content: safe center; gap: var(--gap, 10px);
+  height: 96px; padding: 16px 2px 2px; overflow-x: auto;
+}
+.tenant { flex: 1 1 92px; min-width: 44px; max-width: 120px; height: 100%; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.cols { position: relative; flex: 1; width: 100%; display: flex; gap: 0; align-items: flex-end; justify-content: center; }
+.col { position: relative; flex: 0 0 var(--bar, 20px); height: 100%; }
+.barv {
+  position: absolute; left: 50%; bottom: calc(var(--h) + 2px); transform: translateX(-50%);
+  font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.barv.warn { color: var(--negative); font-weight: 700; }
+.barfill { position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); border-radius: 5px 5px 0 0; }
+.barfill.water { background: var(--chart-water); border-radius: 5px 0 0 0; }
+.barfill.electricity { background: var(--chart-electricity); border-radius: 0 5px 0 0; }
+.barfill.flag { outline: 2px solid var(--ink); outline-offset: 1px; }
+.barl { font-size: var(--fs-xs); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 每户宽度由脚本按实际可用宽度写进 --bar/--gap;数字撞不开时才隐去 */
+.plot.dense .tenant { flex: 1 1 40px; min-width: 32px; }
+.plot.dense .barv { display: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 12px; font-size: var(--fs-sm); color: var(--ink-2); }
+.legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.legend .dot.water { background: var(--chart-water); }
+.legend .dot.electricity { background: var(--chart-electricity); }
+.legend-note { color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---------- Login ---------- */
 .loginwrap {
@@ -627,7 +632,8 @@ ul.plain li { margin: 4px 0; }
   /* 统计/行动卡:小屏两张一排,数字不缩档 */
   .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .stat { padding: 12px 12px; }
-  .stepcards, .quickrow { grid-template-columns: 1fr; }
+  .quickrow { grid-template-columns: 1fr; }
+  .plot { height: 88px; gap: 10px; }
 
   /* 备注字段(span2)与 .formgrid:has 规则同级覆盖:两列 352px 会撑破 390px 视口 */
   .formgrid > .field:has(input.note-input) { grid-column: auto; }

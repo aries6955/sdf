@@ -11,8 +11,12 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import backup, ledger, meters, payments, readings, tenancy
-from .billing import all_periods, vacancy_usage
+from . import backup, ledger, meters, payments, readings, reports, tenancy
+from .billing import (
+    all_periods,
+    usage_chart,
+    vacancy_usage,
+)
 from .db import connect, get_setting, init_db, set_setting
 from .inputs import date_or_none, float_or_none, int_or_none, str_or_none
 from .ledger import (
@@ -21,6 +25,7 @@ from .ledger import (
     margin_from,
     paid_for,
     paid_spans,
+    paid_to_utility,
 )
 from .pages import PAGE_SIZE, flash, go, page_slice
 from .pages import pager as pager_html
@@ -34,7 +39,7 @@ from .reading_index import (
     open_lines,
 )
 from .sample import clear_all, load_sample
-from .views import render
+from .views import TYPE_NAMES, render
 
 
 @asynccontextmanager
@@ -204,6 +209,7 @@ def index(request: Request):
         ledger_rows = view["households"]
         open_count = len(open_lines(conn))
         recent = all_periods(conn)[-5:][::-1]
+        chart = usage_chart(conn)
 
     return render(
         "home.html",
@@ -215,7 +221,7 @@ def index(request: Request):
         total_due=view["totals"]["total_due"], total_paid=view["totals"]["total_paid"],
         balance=view["totals"]["balance"],
         outstanding_total=view["totals"]["outstanding"],
-        recent=recent, ledger_rows=ledger_rows,
+        recent=recent, ledger_rows=ledger_rows, chart=chart,
         setup_done=household_count > 0 and meter_count > 0,
     )
 
@@ -829,14 +835,36 @@ def _query_rows(conn, type: str, household_id: str, line_id: str,
 
 @app.get("/statistics", response_class=HTMLResponse)
 def statistics_page(request: Request, type: str = Query("all"), household_id: str = Query(""),
-                    line_id: str = Query(""), date_from: str = Query(""),
+                    line_id: str = Query(""), meter_id: str = Query(""),
+                    scope: str = Query("tenant"), date_from: str = Query(""),
                     date_to: str = Query(""), page: int = Query(1)):
+    payment_scope = scope == "payment"
+    meter_filter = "" if type == "all" else type
+    qs = (f"scope={scope}&type={type}&household_id={household_id}&line_id={line_id}"
+          f"&meter_id={meter_id}&date_from={date_from}&date_to={date_to}")
     with connect() as conn:
-        rows = _query_rows(conn, type, household_id, line_id, date_from, date_to)
         households = [dict(x) for x in conn.execute("SELECT id,name FROM households ORDER BY id")]
         lines = line_options(conn)
-        paid_total = paid_for(conn, None if type == "all" else type, date_from, date_to)
-        gaps = vacancy_usage(conn, date_from, date_to)
+        main_meters = payments.active_main_meters(conn)
+        if payment_scope:
+            mid = int_or_none(meter_id)
+            paid_total = 0.0
+            agg = payments.summary(conn, meter_id=mid, meter_type=meter_filter,
+                                   date_from=date_from, date_to=date_to)
+            page, pages, pager = pager_html(agg["n"], page, qs)
+            pay_rows = payments.list_page(
+                conn, meter_id=mid, meter_type=meter_filter,
+                date_from=date_from, date_to=date_to,
+                limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+            pay_by_type = paid_to_utility(conn, date_from, date_to)
+            rows, page_rows, gaps = [], [], []
+        else:
+            rows = _query_rows(conn, type, household_id, line_id, date_from, date_to)
+            paid_total = paid_for(conn, None if type == "all" else type, date_from, date_to)
+            gaps = vacancy_usage(conn, date_from, date_to)
+            page_rows, page, pages, pager = page_slice(rows, len(rows), page, qs)
+            agg = {"n": len(rows), "s": 0}
+            pay_rows, pay_by_type = [], {}
 
     total_water = sum(x["usage"] for x in rows if x["meter_type"] == "water")
     total_elec = sum(x["usage"] for x in rows if x["meter_type"] == "electricity")
@@ -844,19 +872,19 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
     total_paid = round(sum(x["paid"] for x in rows), 2)
     total_outstanding = round(sum(x["outstanding"] for x in rows), 2)
     # 应收与缴出取自同一组筛选条件(租户、计量线、账期区间),毛差才恒等
-    margin_value = margin_from(total_amount, paid_total)
+    margin_value = margin_from(total_amount, paid_total) if not payment_scope else 0
     gap_usage = sum(g["usage"] for g in gaps)
-
-    qs = (f"type={type}&household_id={household_id}&line_id={line_id}"
-          f"&date_from={date_from}&date_to={date_to}")
-    page_rows, page, pages, pager = page_slice(rows, len(rows), page, qs)
 
     return render("statistics.html", title="统计与查询",
                   lead="按租户、计量线、账期查询用量与费用;并对比向部门缴出与向租户收取。",
-                  active="statistics", type=type, household_id=household_id,
-                  line_id=line_id, date_from=date_from, date_to=date_to,
-                  households=households, lines=lines, rows=rows, page_rows=page_rows,
+                  active="statistics", scope=scope,
+                  type=type, household_id=household_id,
+                  line_id=line_id, meter_id=meter_id, date_from=date_from, date_to=date_to,
+                  households=households, lines=lines, main_meters=main_meters,
+                  rows=rows, page_rows=page_rows,
                   page=page, pages=pages, pager=pager, qs=qs,
+                  pay_rows=pay_rows, pay_count=agg["n"], pay_total=agg["s"],
+                  pay_by_type=pay_by_type,
                   total_water=total_water, total_elec=total_elec,
                   total_amount=total_amount, total_paid=total_paid,
                   total_outstanding=total_outstanding,
@@ -902,57 +930,20 @@ def ledger_page(request: Request, household_id: str = "", type: str = "",
 
 @app.get("/statistics/pdf")
 def statistics_pdf(type: str = Query("all"), household_id: str = Query(""),
-                   line_id: str = Query(""), date_from: str = Query(""),
+                   line_id: str = Query(""), meter_id: str = Query(""),
+                   scope: str = Query("tenant"), date_from: str = Query(""),
                    date_to: str = Query("")):
-    from fpdf import FPDF
-
+    meter_filter = "" if type == "all" else type
     with connect() as conn:
-        rows = _query_rows(conn, type, household_id, line_id, date_from, date_to)
-
-    font_path = os.environ.get("SDF_PDF_FONT", "C:/Windows/Fonts/simhei.ttf")
-    # 容器/服务器上没有 Windows 字体,退回 Debian 的 fonts-wqy-zenhei
-    candidates = [font_path, "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-                  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"]
-    font_path = next((p for p in candidates if Path(p).exists()), font_path)
-    has_cjk = Path(font_path).exists()
-
-    pdf = FPDF(orientation="L")
-    pdf.add_page()
-    if has_cjk:
-        pdf.add_font("cjk", fname=font_path)
-        pdf.set_font("cjk", size=10)
-        title = "水电费统计报表"
-        headers = ["租户", "计量线", "账期起", "账期止", "上期读数", "本期读数", "用量",
-                   "单价", "应收(元)", "已收(元)", "未收(元)"]
-    else:
-        pdf.set_font("Helvetica", size=9)
-        title = "Utility Bill Report"
-        headers = ["Household", "Line", "Start", "End", "Prev", "Curr", "Usage",
-                   "Price", "Due", "Paid", "Unpaid"]
-    widths = [34, 46, 24, 24, 22, 22, 18, 20, 26, 26, 26]
-
-    pdf.cell(0, 9, title, new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font_size(9)
-    for head, w in zip(headers, widths):
-        pdf.cell(w, 8, head, border=1, align="C")
-    pdf.ln()
-    def _reading(value, r1, r2, r3):
-        # 三相表在读数后附分相,与页面上的展示一致;单相只有合计
-        head = f"{value:,}"
-        return f"{head} {r1}/{r2}/{r3}" if r1 is not None else head
-
-    for x in rows:
-        name = x.get("display_name") or x.get("meter_name") or ""
-        vals = [x["household_name"], name, x.get("start", ""), x["end"],
-                _reading(x["start_value"], x["start_r1"], x["start_r2"], x["start_r3"]),
-                _reading(x["end_value"], x["end_r1"], x["end_r2"], x["end_r3"]),
-                f"{x['usage']:,}",
-                x["unit_price"], f"{x['amount']:,.2f}", f"{x['paid']:,.2f}",
-                f"{x['outstanding']:,.2f}"]
-        for val, w in zip(vals, widths):
-            pdf.cell(w, 8, str(val)[:30], border=1)
-        pdf.ln()
-
-    data = bytes(pdf.output())
+        if scope == "payment":
+            rows = payments.list_page(
+                conn, meter_id=int_or_none(meter_id) or None, meter_type=meter_filter,
+                date_from=date_from, date_to=date_to)
+            for x in rows:
+                x["type_name"] = TYPE_NAMES.get(x["meter_type"], "")
+            data, filename = reports.payment_report(rows), "payments.pdf"
+        else:
+            rows = _query_rows(conn, type, household_id, line_id, date_from, date_to)
+            data, filename = reports.period_report(rows), "bills.pdf"
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": "attachment; filename=bills.pdf"})
+                    headers={"Content-Disposition": f"attachment; filename={filename}"})

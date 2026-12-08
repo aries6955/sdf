@@ -4,7 +4,7 @@
   <h2>账期合计</h2>
   <p class="hint">基于当前筛选的全部账期,不只看某一页。筛选在下方「抄表记录」里。</p>
   <div class="stats compact">
-    <div class="stat tone-sky"><div class="k">水用量</div><div class="v">{{ '{:,}'.format(total_usage_w) }}</div></div>
+    <div class="stat tone-water"><div class="k">水用量</div><div class="v">{{ '{:,}'.format(total_usage_w) }}</div></div>
     <div class="stat tone-amber"><div class="k">电用量</div><div class="v">{{ '{:,}'.format(total_usage_e) }}</div></div>
     <div class="stat tone-violet"><div class="k">应收合计</div><div class="v">{{ money(total_amount) }}<span class="u"> 元</span></div></div>
     <div class="stat tone-teal"><div class="k">账期数</div><div class="v">{{ rows|length }}</div></div>

@@ -44,11 +44,15 @@ def delete(conn, payment_id: int) -> None:
     conn.execute("DELETE FROM payments WHERE id=?", (payment_id,))
 
 
-def _filter(meter_id: int | None = None, date_from: str = "", date_to: str = "") -> tuple[str, list]:
+def _filter(meter_id: int | None = None, meter_type: str = "",
+            date_from: str = "", date_to: str = "") -> tuple[str, list]:
     where, params = [], []
     if meter_id:
         where.append("p.meter_id = ?")
         params.append(meter_id)
+    if meter_type:
+        where.append("m.meter_type = ?")
+        params.append(meter_type)
     if date_from:
         where.append("p.payment_date >= ?")
         params.append(date_from)
@@ -58,10 +62,12 @@ def _filter(meter_id: int | None = None, date_from: str = "", date_to: str = "")
     return ("WHERE " + " AND ".join(where)) if where else "", params
 
 
-def summary(conn, *, meter_id: int | None = None, date_from: str = "", date_to: str = ""):
-    clause, params = _filter(meter_id, date_from, date_to)
+def summary(conn, *, meter_id: int | None = None, meter_type: str = "",
+            date_from: str = "", date_to: str = ""):
+    clause, params = _filter(meter_id, meter_type, date_from, date_to)
     return conn.execute(
-        f"SELECT COUNT(*) n, COALESCE(SUM(p.amount),0) s FROM payments p {clause}",
+        f"SELECT COUNT(*) n, COALESCE(SUM(p.amount),0) s FROM payments p "
+        f"JOIN meters m ON p.meter_id=m.id {clause}",
         params,
     ).fetchone()
 
@@ -88,21 +94,20 @@ def list_page(
     conn,
     *,
     meter_id: int | None = None,
+    meter_type: str = "",
     date_from: str = "",
     date_to: str = "",
-    limit: int,
-    offset: int,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[dict]:
-    clause, params = _filter(meter_id, date_from, date_to)
-    rows = [
-        dict(x)
-        for x in conn.execute(
-            f"SELECT p.*, m.name AS meter_name, m.meter_type FROM payments p "
-            f"JOIN meters m ON p.meter_id=m.id {clause} "
-            f"ORDER BY p.payment_date DESC, p.id DESC LIMIT ? OFFSET ?",
-            params + [limit, offset],
-        )
-    ]
+    clause, params = _filter(meter_id, meter_type, date_from, date_to)
+    sql = (f"SELECT p.*, m.name AS meter_name, m.meter_type FROM payments p "
+           f"JOIN meters m ON p.meter_id=m.id {clause} "
+           "ORDER BY p.payment_date DESC, p.id DESC")
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params = params + [limit, offset]
+    rows = [dict(x) for x in conn.execute(sql, params)]
     prevs = predecessors(conn, rows)
     for x in rows:
         prev = prevs.get(x["id"])

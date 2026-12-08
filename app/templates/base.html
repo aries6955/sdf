@@ -63,12 +63,12 @@
       {% endfor %}
     </nav>
     {% endif %}
+    {% if flash %}
+    <div class="flash {{ flash[0] }}" role="{{ 'status' if flash[0] == 'ok' else 'alert' }}">{{ flash[1] }}</div>
+    {% endif %}
     {% block body %}{% endblock %}
   </div>
 </div>
-{% if flash %}
-<div class="flash {{ flash[0] }}" role="{{ 'status' if flash[0] == 'ok' else 'alert' }}">{{ flash[1] }}</div>
-{% endif %}
 <script>
 (function(){
   // 提交/跳转后整页会回到顶部,这里把滚动位置原样带回来。

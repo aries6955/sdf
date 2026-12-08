@@ -7,10 +7,17 @@
 用量按表分段累加 —— 旧表段 (终读数 − 上次读数) + 新表段 (本次读数 − 新表基数)。
 """
 
+import statistics
+
 from .ledger import ledger_view
 from .reading_index import latest_meter_names, readings_by_line, readings_on_line
 
 BOUNDARY_KINDS = ("move_in", "periodic", "move_out")
+
+ANOMALY_MIN_HISTORY = 3
+ANOMALY_Z = 2.0
+ANOMALY_RATIO = 1.3
+ANOMALY_FLOOR = {"water": 2, "electricity": 10}
 
 
 def get_line(conn, line_id: int):
@@ -158,6 +165,77 @@ def recompute_line(conn, line_id: int) -> None:
             [line_id, *keep])
     else:
         conn.execute("DELETE FROM receivables WHERE line_id=?", (line_id,))
+
+
+def latest_usage(conn) -> list[dict]:
+    latest = {}
+    for p in all_periods(conn):
+        prev = latest.get(p["line_id"])
+        if prev is None or p["end"] > prev["end"]:
+            latest[p["line_id"]] = p
+    sums = {}
+    for p in latest.values():
+        row = sums.setdefault(p["household_id"], {
+            "household_id": p["household_id"],
+            "household_name": p["household_name"], "water": 0, "electricity": 0, "end": ""})
+        row[p["meter_type"]] += p["usage"]
+        row["end"] = max(row["end"], p["end"])
+    return sorted(sums.values(), key=lambda x: x["household_name"])
+
+
+def usage_chart(conn) -> list[dict]:
+    rows = latest_usage(conn)
+    anomalies = {(a["household_id"], a["meter_type"]): a for a in usage_anomalies(conn)}
+    tops = {t: max((x[t] for x in rows), default=0) for t in ("water", "electricity")}
+    out = []
+    for x in rows:
+        item = {"name": x["household_name"], "end": x["end"]}
+        for meter_type in ("water", "electricity"):
+            item[meter_type] = {
+                "usage": x[meter_type],
+                "pct": round(x[meter_type] * 100 / tops[meter_type], 1) if tops[meter_type] else 0,
+                "anomaly": anomalies.get((x["household_id"], meter_type)),
+            }
+        out.append(item)
+    return sorted(out, key=lambda b: (
+        -(b["water"]["usage"] + b["electricity"]["usage"]), b["name"]))
+
+
+def _is_usage_anomaly(usage: int, history: list[int], meter_type: str) -> bool:
+    mean = statistics.fmean(history)
+    gap = usage - mean
+    if gap < ANOMALY_FLOOR[meter_type] or usage <= mean * ANOMALY_RATIO:
+        return False
+    sd = statistics.pstdev(history)
+    return sd == 0 or gap / sd >= ANOMALY_Z
+
+
+def usage_anomalies(conn) -> list[dict]:
+    open_ids = {x["id"] for x in conn.execute(
+        "SELECT id FROM lines WHERE move_out_date IS NULL")}
+    seq = {}
+    for p in all_periods(conn):
+        if p["line_id"] in open_ids:
+            seq.setdefault(p["line_id"], []).append(p)
+    out = []
+    for periods in seq.values():
+        if len(periods) < ANOMALY_MIN_HISTORY + 1:
+            continue
+        cur, hist = periods[-1], [p["usage"] for p in periods[:-1]]
+        if not _is_usage_anomaly(cur["usage"], hist, cur["meter_type"]):
+            continue
+        mean = statistics.fmean(hist)
+        out.append({
+            "household_id": cur["household_id"],
+            "household_name": cur["household_name"],
+            "meter_type": cur["meter_type"],
+            "line_name": cur["display_name"] or "—",
+            "end": cur["end"],
+            "usage": cur["usage"],
+            "mean": round(mean, 1),
+            "factor": round(cur["usage"] / mean, 2) if mean else None,
+        })
+    return sorted(out, key=lambda x: -(x["factor"] or 0))
 
 
 def vacancy_usage(conn, date_from: str = "", date_to: str = "") -> list[dict]:

@@ -5,7 +5,7 @@
   <h2>各总表累计缴费</h2>
   <div class="stats compact">
     {% for x in per_meter %}
-    <div class="stat tone-{{ 'amber' if x.meter_type == 'electricity' else 'sky' }}">
+    <div class="stat tone-{{ 'amber' if x.meter_type == 'electricity' else 'water' }}">
       <div class="k">{{ x.name }} · {{ type_name(x.meter_type) }}</div>
       <div class="v">{{ money(x.total) }}<span class="u"> 元</span></div>
     </div>

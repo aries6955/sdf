@@ -68,13 +68,13 @@
   <div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="editHHTitle">
     <h3 id="editHHTitle">修改租户</h3>
     <p class="hint">名称与入住日期不可改(已计入每条计量线和账单)。下面可以补挂新腾出来的空表,从今天起单独算。</p>
-    <form method="post" action="/households/edit">
+    <form method="post" action="/households/edit" data-edit-hh-form>
       <input type="hidden" name="id" value="">
       <div class="formgrid">
         <div class="field"><label for="hh-edit-name">租户名称</label>
-          <input id="hh-edit-name" value="" disabled></div>
+          <input id="hh-edit-name" disabled></div>
         <div class="field"><label for="hh-edit-date">入住日期</label>
-          <input id="hh-edit-date" type="date" value="" disabled></div>
+          <input id="hh-edit-date" type="date" disabled></div>
         <div class="field"><label for="hh-edit-note">备注</label>
           <input class="note-input" id="hh-edit-note" name="note" placeholder="选填"></div>
       </div>
@@ -106,6 +106,44 @@
   });
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape') closeNew();
+  });
+
+  // 必填项就地标红:后端只回一条 redirect 提示,表格一长那句提示容易被漏看
+  function warn(input){
+    input.setCustomValidity('请填写');
+    input.addEventListener('input', function(){ input.setCustomValidity(''); }, {once:true});
+    input.focus();                     // 必须能滚到这里,用 scrollIntoView 定位
+    input.reportValidity();
+  }
+  // 候选表每一行都有读数和单价框;它们只对勾选的表要求必填
+  function requireOnlyChecked(form){
+    form.querySelectorAll('input[name=meter_ids]').forEach(function(box){
+      form.querySelectorAll('[name="base_'+box.value+'"], [name="base_'+box.value+'_1"],'
+                          + ' [name="price_'+box.value+'"]').forEach(function(f){
+        f.required = box.checked;
+      });
+    });
+    form.querySelectorAll('[name^="price_"]').forEach(function(f){
+      if (!f.required) f.setCustomValidity('');   // 松开勾选后残留的空值标记会拦住再次提交
+    });
+  }
+  var addForm = document.querySelector('form[action="/households/add"]');
+  addForm.addEventListener('submit', function(e){
+    requireOnlyChecked(addForm);
+    if (addForm.querySelectorAll('input[name=meter_ids]:checked').length === 0){
+      e.preventDefault();
+      warn(addForm.querySelector('input[name=meter_ids]'));
+    }
+  });
+  var editForm = document.querySelector('[data-edit-hh-form]');
+  editForm.addEventListener('submit', function(e){
+    requireOnlyChecked(editForm);
+    var boxes = editForm.querySelectorAll('input[name=meter_ids]:checked');
+    var price = boxes[0] && editForm.querySelector('[name="price_'+boxes[0].value+'"]');
+    if (price && price.value === ''){
+      e.preventDefault();
+      warn(price);
+    }
   });
 
   // 修改租户:同一个弹窗形态,名称与入住日期只读

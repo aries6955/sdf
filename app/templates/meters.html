@@ -90,7 +90,6 @@
           <td class="num">
             {% if x.phase == 'three' %}
               <div class="base-parts">{{ '{:,}'.format(x.base_r1) if x.base_r1 is not none else '—' }} / {{ '{:,}'.format(x.base_r2) if x.base_r2 is not none else '—' }} / {{ '{:,}'.format(x.base_r3) if x.base_r3 is not none else '—' }}</div>
-              <div class="base-total">合计 {{ '{:,}'.format(x.base_value) if x.base_value is not none else '—' }}</div>
             {% elif x.base_value is not none %}{{ '{:,}'.format(x.base_value) }}{% else %}—{% endif %}
           </td>
           <td>{% if x.retired_on %}<span class="tag muted">已换下 {{ x.retired_on }}</span>{% elif x.line_id %}<span class="tag ok">在用</span>{% else %}<span class="tag warn">空置</span>{% endif %}</td>

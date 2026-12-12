@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_reading.html" as reading %}
 {% block body %}
 {% if scope == 'payment' %}
 <p class="hint">部门缴费是照水务、电力账单手填的事实,系统不推算。这里按缴费日期与总表查询,可与上面的租户应收对比。</p>
@@ -93,8 +94,8 @@
           <td>{{ x.payment_date }}</td>
           <td>{{ x.meter_name }}</td>
           <td>{{ type_tag(x.meter_type)|safe }}</td>
-          <td class="num">{{ '{:,}'.format(x.prev_reading) if x.prev_reading is not none else '—' }}</td>
-          <td class="num">{{ '{:,}'.format(x.reading_value) if x.reading_value is not none else '—' }}</td>
+          <td class="num">{{ reading.reading_text(x.prev_reading, x.prev_parts) }}</td>
+          <td class="num">{{ reading.reading_text(x.reading_value, x.reading_parts) }}</td>
           <td class="num">{{ '{:,}'.format(x.period_usage) if x.period_usage is not none else '—' }}</td>
           <td class="num">{{ x.unit_price if x.unit_price is not none else '—' }}</td>
           <td class="num">{{ money(x.amount) }}</td>

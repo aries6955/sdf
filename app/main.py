@@ -779,22 +779,28 @@ def payments_page(request: Request, msg: str = "", ok: str = "", page: int = 1,
             limit=PAGE_SIZE,
             offset=(page - 1) * PAGE_SIZE,
         )
-        prev_reading = payments.latest_readings(conn, [m["id"] for m in main_meters])
+        latest = payments.latest_context(conn, [m["id"] for m in main_meters])
+        prev_reading = {k: v["reading"] for k, v in latest.items()}
+        prev_parts = {k: v["parts"] for k, v in latest.items()}
+        prev_price = {k: v["price"] for k, v in latest.items()}
         per_meter = payments.per_meter_totals(conn)
     return render("payments.html", title="日常管理",
-                  lead="照水务、电力出具的账单录入:日期、总表、读数、单价、金额。系统不推算金额。",
+                  lead="照水务、电力出具的账单录入:日期、总表、读数、单价、金额。",
                   active="daily", subtabs=DAILY_TABS, subtab="payments",
                   meters=main_meters, rows=rows, agg=agg,
                   page=page, pages=pages, pager=pager,
                   today=date.today().isoformat(),
                   meter_id=meter_id, date_from=date_from, date_to=date_to,
                   per_meter=per_meter, prev_reading=prev_reading,
+                  prev_parts=prev_parts, prev_price=prev_price,
                   flash=flash(msg, ok))
 
 
 @app.post("/payments/add")
 def payment_add(meter_id: int = Form(...), payment_date: str = Form(...),
                 reading_value: str = Form(""), unit_price: str = Form(""),
+                reading_1: str = Form(""), reading_2: str = Form(""),
+                reading_3: str = Form(""),
                 amount: str = Form(...), note: str = Form("")):
     with connect() as conn:
         try:
@@ -804,6 +810,7 @@ def payment_add(meter_id: int = Form(...), payment_date: str = Form(...),
                 payment_date=payment_date,
                 amount=amount,
                 reading_value=reading_value,
+                reading_parts=(reading_1, reading_2, reading_3),
                 unit_price=unit_price,
                 note=note,
             )

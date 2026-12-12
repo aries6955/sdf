@@ -1,0 +1,7 @@
+{#
+  读数单元格:三相表展示 A / B / C 三相,单相表只展示合计。
+  value 是合计读数,parts 是 (r1, r2, r3),缺分相的老记录按合计显示。
+#}
+{% macro reading_text(value, parts) -%}
+{% if parts and parts[0] is not none %}{{ '{:,} / {:,} / {:,}'.format(parts[0], parts[1], parts[2]) }}{% elif value is not none %}{{ '{:,}'.format(value) }}{% else %}—{% endif %}
+{%- endmacro %}

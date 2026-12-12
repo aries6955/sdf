@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_reading.html" as reading %}
 {% block body %}
 {% if per_meter %}
 <section class="card">
@@ -16,7 +17,7 @@
 
 <section class="card">
   <h2>新增缴费</h2>
-  <p class="hint">照水务、电力出具的账单录入:日期、总表、读数、单价、金额。系统不推算金额,也不与租户单价比较 —— 赚差价是常态。</p>
+  <p class="hint">照水务、电力出具的账单录入:日期、总表、读数、单价、金额。单价默认带出上次的值,金额按本期用量乘单价算出、可照账单改;三相总表分别填 A/B/C 三个读数。不与租户单价比较 —— 赚差价是常态。</p>
   {% if not meters %}
   <p class="empty">还没有总表。先到「<a href="/meters">表管理</a>」添加一块总表。</p>
   {% else %}
@@ -24,43 +25,89 @@
     <div class="formgrid">
       <div class="field"><label for="p-meter">总表</label>
         <select id="p-meter" name="meter_id" required>
-          {% for m in meters %}<option value="{{ m.id }}">{{ m.name }} · {{ type_name(m.meter_type) }}</option>{% endfor %}
+          {% for m in meters %}<option value="{{ m.id }}" data-phase="{{ m.phase }}">{{ m.name }} · {{ type_name(m.meter_type) }}{% if m.phase == 'three' %} · 三相{% endif %}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="p-date">缴费日期</label>
         <input id="p-date" type="date" name="payment_date" value="{{ today }}" required></div>
-      <div class="field"><label for="p-reading">账单读数</label>
-        <input id="p-reading" type="number" name="reading_value" placeholder="账单上的读数,选填"></div>
+      <div class="field"><label for="p-reading" id="p-reading-label">账单读数</label>
+        <div id="p-single"><input id="p-reading" type="number" name="reading_value" placeholder="账单上的读数,选填"></div>
+        <div id="p-three" style="display:none" role="group" aria-labelledby="p-reading-label">
+          <div class="phase3">
+            <input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数">
+            <input id="p-r2" type="number" name="reading_2" placeholder="B相" aria-label="B 相当前读数">
+            <input id="p-r3" type="number" name="reading_3" placeholder="C相" aria-label="C 相当前读数">
+          </div></div></div>
       <div class="field"><label for="p-price">账单单价</label>
         <input id="p-price" type="number" step="0.0001" name="unit_price" placeholder="账单上的单价,选填"></div>
       <div class="field"><label for="p-amount">缴费金额</label>
         <input id="p-amount" type="number" step="0.01" name="amount" placeholder="账单上要交的钱" required>
-        <span class="assist" id="p-calc">按账单读数 × 单价自动算,可直接改</span></div>
+        <span class="assist" id="p-calc">按读数差乘单价自动算,可直接改</span></div>
       <div class="field"><label for="p-note">备注</label><input class="note-input" id="p-note" name="note" placeholder="选填"></div>
     </div>
     <div class="actions"><button type="submit">保存缴费</button></div>
   </form>
   <script>
   (function(){
-    var meter=document.getElementById('p-meter'), reading=document.getElementById('p-reading');
+    var meter=document.getElementById('p-meter'), single=document.getElementById('p-single');
+    var three=document.getElementById('p-three');
+    var parts=[document.getElementById('p-r1'),document.getElementById('p-r2'),document.getElementById('p-r3')];
+    var reading=document.getElementById('p-reading');
     var price=document.getElementById('p-price'), amount=document.getElementById('p-amount');
     var hint=document.getElementById('p-calc');
     if(!meter||!reading||!price||!amount) return;
-    // 每块总表上一次的账单读数,用来把「账单读数」换算成本期用量
+    var defaultHint='按读数差 × 单价自动算,可直接改';
+    // 每块总表上次的读数/分相/单价:分相分别相减算用量,单价默认带出上次的值
     var prev = {{ prev_reading|tojson }};
-    var touched = false;       // 用户手动改过金额就不再覆盖
-    amount.addEventListener('input', function(){ touched = true; });
-    meter.addEventListener('change', function(){ touched = false; calc(); });
-    function calc(){
-      var r=parseFloat(reading.value), p=parseFloat(price.value);
-      var base=prev[meter.value];
-      if(base===null||base===undefined) base=0;
-      if(isNaN(r)||isNaN(p)){ hint.textContent='按账单读数 × 单价自动算,可直接改'; return; }
-      var usage=Math.max(0, r-base);
+    var prevParts = {{ prev_parts|tojson }};
+    var prevPrice = {{ prev_price|tojson }};
+    var touched=false, priceTouched=false;   // 用户手动改过就不再覆盖
+    amount.addEventListener('input', function(){ touched=true; });
+    price.addEventListener('input', function(){ priceTouched=true; calc(); });
+    meter.addEventListener('change', function(){ touched=false; priceTouched=false; sync(); });
+    function isThree(){
+      var opt=meter.options[meter.selectedIndex];
+      return !!opt && opt.getAttribute('data-phase')==='three';
+    }
+    function sync(){
+      var threePhase=isThree();
+      single.style.display=threePhase?'none':'';
+      three.style.display=threePhase?'':'none';
+      if(!priceTouched && prevPrice[meter.value]!=null) price.value=prevPrice[meter.value];
+      calc();
+    }
+    function fill(usage){
+      var p=parseFloat(price.value);
+      if(isNaN(p)){ hint.textContent=defaultHint; return; }
       var total=Math.round(usage*p*100)/100;
-      hint.textContent='本期用量 '+usage.toLocaleString('zh-CN')+' × 单价 '+p+' = '+total.toFixed(2)+' 元';
+      hint.textContent='本期用量 '+usage.toLocaleString('zh-CN')+' 乘 单价 '+p+' = '+total.toFixed(2)+' 元';
       if(!touched) amount.value=total.toFixed(2);
     }
-    [reading,price].forEach(function(x){ x.addEventListener('input', calc); });
+    function calc(){
+      if(isThree()){
+        var base=prevParts[meter.value]||[], usage=0, sum=0, allFilled=true, perPhase=true;
+        for(var i=0;i<3;i++){
+          var cur=parseFloat(parts[i].value);
+          if(isNaN(cur)){ allFilled=false; continue; }
+          sum+=cur;
+          if(base[i]==null||isNaN(base[i])){ perPhase=false; continue; }
+          usage+=Math.max(0,cur-base[i]);
+        }
+        if(!allFilled){ hint.textContent=defaultHint; return; }
+        if(!perPhase){
+          // 上次记录只有合计没有分相(老数据):退回按合计差算,首次缴费没有基线不猜
+          if(prev[meter.value]==null){ hint.textContent=defaultHint; return; }
+          usage=Math.max(0,sum-prev[meter.value]);
+        }
+        fill(usage);
+        return;
+      }
+      var r=parseFloat(reading.value), baseSingle=prev[meter.value];
+      if(isNaN(r)){ hint.textContent=defaultHint; return; }
+      if(baseSingle==null||baseSingle===undefined) baseSingle=0;
+      fill(Math.max(0,r-baseSingle));
+    }
+    [reading].concat(parts).forEach(function(x){ x.addEventListener('input',calc); });
+    sync();
   })();
   </script>
   {% endif %}
@@ -93,8 +140,8 @@
           <td>{{ x.payment_date }}</td>
           <td>{{ x.meter_name }}</td>
           <td>{{ type_tag(x.meter_type)|safe }}</td>
-          <td class="num">{{ '{:,}'.format(x.prev_reading) if x.prev_reading is not none else '—' }}</td>
-          <td class="num">{{ '{:,}'.format(x.reading_value) if x.reading_value is not none else '—' }}</td>
+          <td class="num">{{ reading.reading_text(x.prev_reading, x.prev_parts) }}</td>
+          <td class="num">{{ reading.reading_text(x.reading_value, x.reading_parts) }}</td>
           <td class="num">{{ '{:,}'.format(x.period_usage) if x.period_usage is not none else '—' }}</td>
           <td class="num">{{ x.unit_price if x.unit_price is not none else '—' }}</td>
           <td class="num">{{ money(x.amount) }}</td>

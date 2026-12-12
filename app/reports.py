@@ -22,6 +22,11 @@ PAYMENT_COLUMNS = (
 )
 
 
+def _reading_text(value, r1, r2, r3) -> str:
+    head = f"{value:,}"
+    return f"{head} {r1}/{r2}/{r3}" if r1 is not None else head
+
+
 def _font_path() -> str | None:
     candidates = (os.environ.get("SDF_PDF_FONT", "C:/Windows/Fonts/simhei.ttf"), *CJK_FONTS)
     return next((p for p in candidates if Path(p).exists()), None)
@@ -72,17 +77,13 @@ def _document(title: str, headers, widths, rows, font_size: float = 8.0):
 
 
 def period_report(rows) -> bytes:
-    def reading(value, r1, r2, r3):
-        head = f"{value:,}"
-        return f"{head} {r1}/{r2}/{r3}" if r1 is not None else head
-
     chinese, english, widths = PERIOD_COLUMNS
     cjk = _font_path() is not None
     cells = [[
         x["household_name"], x.get("display_name") or x.get("meter_name") or "",
         x.get("start", ""), x["end"],
-        reading(x["start_value"], x["start_r1"], x["start_r2"], x["start_r3"]),
-        reading(x["end_value"], x["end_r1"], x["end_r2"], x["end_r3"]),
+        _reading_text(x["start_value"], x["start_r1"], x["start_r2"], x["start_r3"]),
+        _reading_text(x["end_value"], x["end_r1"], x["end_r2"], x["end_r3"]),
         f"{x['usage']:,}", x["unit_price"], f"{x['amount']:,.2f}",
         f"{x['paid']:,.2f}", f"{x['outstanding']:,.2f}",
     ] for x in rows]
@@ -95,7 +96,8 @@ def payment_report(rows) -> bytes:
     cjk = _font_path() is not None
     cells = [[
         x["payment_date"], x["meter_name"], x["type_name"],
-        "-" if x["reading_value"] is None else f"{x['reading_value']:,}",
+        "-" if x["reading_value"] is None
+        else _reading_text(x["reading_value"], x.get("r1"), x.get("r2"), x.get("r3")),
         "-" if x["unit_price"] is None else x["unit_price"],
         f"{x['amount']:,.2f}", x["note"] or "",
     ] for x in rows]

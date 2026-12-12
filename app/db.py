@@ -110,7 +110,10 @@ CREATE TABLE IF NOT EXISTS payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     meter_id INTEGER NOT NULL REFERENCES meters(id),
     payment_date TEXT NOT NULL,
-    reading_value INTEGER,
+    reading_value INTEGER,  -- 三相表存 A+B+C 的合计
+    r1 INTEGER,             -- 三相表分相账单读数;单相表留空
+    r2 INTEGER,
+    r3 INTEGER,
     unit_price REAL,
     amount REAL NOT NULL,
     note TEXT NOT NULL DEFAULT ''
@@ -158,6 +161,10 @@ def init_db() -> None:
         for col in ("base_r1", "base_r2", "base_r3"):
             if col not in cols:
                 conn.execute(f"ALTER TABLE meters ADD COLUMN {col} INTEGER")
+        cols = {x["name"] for x in conn.execute("PRAGMA table_info(payments)")}
+        for col in ("r1", "r2", "r3"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE payments ADD COLUMN {col} INTEGER")
 
 
 def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:

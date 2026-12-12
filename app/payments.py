@@ -5,6 +5,12 @@ class PaymentRejected(Exception):
     pass
 
 
+def _parts_of(row):
+    if row is None or row["r1"] is None:
+        return None
+    return tuple(row[x] for x in ("r1", "r2", "r3"))
+
+
 def record(
     conn,
     *,
@@ -12,6 +18,7 @@ def record(
     payment_date: str,
     amount,
     reading_value=None,
+    reading_parts=None,
     unit_price=None,
     note: str = "",
 ) -> float:
@@ -21,17 +28,26 @@ def record(
     day = date_or_none(payment_date)
     if day is None:
         raise PaymentRejected("请填写正确的缴费日期")
-    meter = conn.execute("SELECT level FROM meters WHERE id=?", (meter_id,)).fetchone()
+    meter = conn.execute("SELECT level, phase FROM meters WHERE id=?", (meter_id,)).fetchone()
     if not meter or meter["level"] != "main":
         raise PaymentRejected("缴费只能记在总表上")
+    if meter["phase"] == "three":
+        parts = tuple(int_or_none(x) for x in (reading_parts or (None, None, None)))
+        if len(parts) != 3 or any(p is None or p < 0 for p in parts):
+            raise PaymentRejected("三相电表需分别填写 A/B/C 三个读数")
+        value_reading = sum(parts)
+    else:
+        parts = (None, None, None)
+        value_reading = int_or_none(reading_value)
     rounded = round(value, 2)
     conn.execute(
-        "INSERT INTO payments(meter_id,payment_date,reading_value,unit_price,amount,note) "
-        "VALUES (?,?,?,?,?,?)",
+        "INSERT INTO payments(meter_id,payment_date,reading_value,r1,r2,r3,unit_price,amount,note) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
         (
             meter_id,
             day,
-            int_or_none(reading_value),
+            value_reading,
+            *parts,
             float_or_none(unit_price),
             rounded,
             note.strip(),
@@ -72,21 +88,21 @@ def summary(conn, *, meter_id: int | None = None, meter_type: str = "",
     ).fetchone()
 
 
-def predecessors(conn, rows) -> dict[int, int | None]:
+def predecessors(conn, rows) -> dict[int, object]:
     meter_ids = {r["meter_id"] for r in rows if r["reading_value"] is not None}
     if not meter_ids:
         return {}
     seq = conn.execute(
-        f"SELECT id, meter_id, reading_value FROM payments "
+        f"SELECT id, meter_id, reading_value, r1, r2, r3 FROM payments "
         f"WHERE meter_id IN ({','.join('?' * len(meter_ids))}) AND reading_value IS NOT NULL "
         "ORDER BY meter_id, payment_date, id",
         list(meter_ids),
     ).fetchall()
-    prev_of: dict[int, int | None] = {}
-    last: dict[int, int] = {}
+    prev_of: dict[int, object] = {}
+    last: dict[int, object] = {}
     for r in seq:
         prev_of[r["id"]] = last.get(r["meter_id"])
-        last[r["meter_id"]] = r["reading_value"]
+        last[r["meter_id"]] = r
     return {r["id"]: prev_of.get(r["id"]) for r in rows}
 
 
@@ -111,28 +127,40 @@ def list_page(
     prevs = predecessors(conn, rows)
     for x in rows:
         prev = prevs.get(x["id"])
-        x["prev_reading"] = prev
+        prev_value = prev["reading_value"] if prev is not None else None
+        x["prev_reading"] = prev_value
+        x["reading_parts"] = _parts_of(x)
+        x["prev_parts"] = _parts_of(prev)
         x["period_usage"] = (
-            x["reading_value"] - prev
-            if prev is not None and x["reading_value"] is not None
+            x["reading_value"] - prev_value
+            if prev_value is not None and x["reading_value"] is not None
             else None
         )
     return rows
 
 
-def latest_readings(conn, meter_ids: list[int]) -> dict[str, int | None]:
-    out = {str(mid): None for mid in meter_ids}
+def latest_context(conn, meter_ids: list[int]) -> dict[str, dict]:
+    out = {str(mid): {"reading": None, "parts": None, "price": None} for mid in meter_ids}
     if not meter_ids:
         return out
     seq = conn.execute(
-        f"SELECT meter_id, reading_value FROM payments "
-        f"WHERE meter_id IN ({','.join('?' * len(meter_ids))}) AND reading_value IS NOT NULL "
+        f"SELECT meter_id, reading_value, r1, r2, r3, unit_price FROM payments "
+        f"WHERE meter_id IN ({','.join('?' * len(meter_ids))}) "
         "ORDER BY meter_id, payment_date, id",
         list(meter_ids),
     ).fetchall()
     for r in seq:
-        out[str(r["meter_id"])] = r["reading_value"]
+        ctx = out[str(r["meter_id"])]
+        if r["unit_price"] is not None:
+            ctx["price"] = r["unit_price"]
+        if r["reading_value"] is not None:
+            ctx["reading"] = r["reading_value"]
+            ctx["parts"] = _parts_of(r)
     return out
+
+
+def latest_readings(conn, meter_ids: list[int]) -> dict[str, int | None]:
+    return {k: v["reading"] for k, v in latest_context(conn, meter_ids).items()}
 
 
 def active_main_meters(conn) -> list[dict]:

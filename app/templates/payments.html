@@ -40,7 +40,7 @@
       <div class="field p-price"><label for="p-price">账单单价</label>
         <input id="p-price" type="number" step="0.0001" name="unit_price" placeholder="单价" required></div>
       <div class="field p-amount"><label for="p-amount">缴费金额</label>
-        <input id="p-amount" type="number" step="0.01" name="amount" placeholder="金额" required></div>
+        <input id="p-amount" type="number" step="0.01" name="amount" placeholder="金额" required aria-describedby="p-calc"></div>
       <div class="field p-note"><label for="p-note">备注</label><input class="note-input" id="p-note" name="note" placeholder="选填"></div>
     </div>
     <p class="assist" id="p-calc">按读数差乘单价自动算,可直接改</p>
@@ -55,9 +55,10 @@
     var reading=document.getElementById('p-reading');
     var price=document.getElementById('p-price'), amount=document.getElementById('p-amount');
     var hint=document.getElementById('p-calc');
-    var grid=amount.closest('.formgrid');
     if(!meter||!reading||!price||!amount) return;
     var defaultHint='按读数差 × 单价自动算,可直接改';
+    function say(text){ hint.textContent=text; amount.title=text; }   // 悬停「缴费金额」时显示
+    say(defaultHint);
     // 每块总表上次的读数/分相/单价:分相分别相减算用量,单价默认带出上次的值
     var prev = {{ prev_reading|tojson }};
     var prevParts = {{ prev_parts|tojson }};
@@ -76,17 +77,17 @@
       three.style.display=threePhase?'':'none';
       // 单相占一列就够;三相三个框要两列才排得开,不占两列会在右侧留下大片空白
       readingField.classList.toggle('span2', threePhase);
-      alignHint();
       // 隐藏的那一组不参与必填校验,否则看不到的框会拦住提交
       reading.required=!threePhase;
       parts.forEach(function(x){ x.required=threePhase; });
       if(!priceTouched && prevPrice[meter.value]!=null) price.value=prevPrice[meter.value];
       calc();
     }
-    function fill(usage){      var p=parseFloat(price.value);
-      if(isNaN(p)){ hint.textContent=defaultHint; return; }
+    function fill(usage){
+      var p=parseFloat(price.value);
+      if(isNaN(p)){ say(defaultHint); return; }
       var total=Math.round(usage*p*100)/100;
-      hint.textContent='本期用量 '+usage.toLocaleString('zh-CN')+' 乘 单价 '+p+' = '+total.toFixed(2)+' 元';
+      say('本期用量 '+usage.toLocaleString('zh-CN')+' 乘 单价 '+p+' = '+total.toFixed(2)+' 元');
       if(!touched) amount.value=total.toFixed(2);
     }
     function calc(){
@@ -99,27 +100,21 @@
           if(base[i]==null||isNaN(base[i])){ perPhase=false; continue; }
           usage+=Math.max(0,cur-base[i]);
         }
-        if(!allFilled){ hint.textContent=defaultHint; return; }
+        if(!allFilled){ say(defaultHint); return; }
         if(!perPhase){
           // 上次记录只有合计没有分相(老数据):退回按合计差算,首次缴费没有基线不猜
-          if(prev[meter.value]==null){ hint.textContent=defaultHint; return; }
+          if(prev[meter.value]==null){ say(defaultHint); return; }
           usage=Math.max(0,sum-prev[meter.value]);
         }
         fill(usage);
         return;
       }
       var r=parseFloat(reading.value), baseSingle=prev[meter.value];
-      if(isNaN(r)){ hint.textContent=defaultHint; return; }
+      if(isNaN(r)){ say(defaultHint); return; }
       if(baseSingle==null||baseSingle===undefined) baseSingle=0;
       fill(Math.max(0,r-baseSingle));
     }
     [reading].concat(parts).forEach(function(x){ x.addEventListener('input',calc); });
-    // 提示语跟着「缴费金额」那一列对齐,不挂在表单最左边
-    function alignHint(){
-      var off=amount.getBoundingClientRect().left - grid.getBoundingClientRect().left;
-      hint.style.marginLeft=Math.max(0, Math.round(off))+'px';
-    }
-    window.addEventListener('resize', alignHint);
     sync();
   })();
   </script>

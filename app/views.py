@@ -12,6 +12,11 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from . import __version__
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
+STYLE = Path(__file__).resolve().parent / "static" / "style.css"
+
+
+def style_version() -> str:
+    return str(int(STYLE.stat().st_mtime)) if STYLE.exists() else __version__
 
 # 侧栏:(标识, 路径, 文案, 图标名)。不再分栏,平铺成一列。
 NAV = [
@@ -79,6 +84,7 @@ _env.globals.update(
     kind_name=lambda k: KIND_NAMES.get(k, ""),
     type_names=TYPE_NAMES,
     money=lambda v: f"{(v or 0):,.2f}",
+    asset_v=style_version,
 )
 
 

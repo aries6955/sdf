@@ -22,15 +22,15 @@
   <p class="empty">还没有总表。先到「<a href="/meters">表管理</a>」添加一块总表。</p>
   {% else %}
   <form method="post" action="/payments/add">
-    <div class="formgrid">
+    <div class="formgrid pay">
       <div class="field"><label for="p-meter">总表</label>
         <select id="p-meter" name="meter_id" required>
           {% for m in meters %}<option value="{{ m.id }}" data-phase="{{ m.phase }}">{{ m.name }} · {{ type_name(m.meter_type) }}{% if m.phase == 'three' %} · 三相{% endif %}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="p-date">缴费日期</label>
         <input id="p-date" type="date" name="payment_date" value="{{ today }}" required></div>
-      <div class="field span2"><label for="p-reading" id="p-reading-label">账单读数</label>
-        <div id="p-single"><input id="p-reading" class="reading-input" type="number" name="reading_value" placeholder="账单上的读数" required></div>
+      <div class="field" id="p-reading-field"><label for="p-reading" id="p-reading-label">账单读数</label>
+        <div id="p-single"><input id="p-reading" type="number" name="reading_value" placeholder="账单上的读数" required></div>
         <div id="p-three" style="display:none" role="group" aria-labelledby="p-reading-label">
           <div class="phase3">
             <input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数" required>
@@ -50,6 +50,7 @@
   (function(){
     var meter=document.getElementById('p-meter'), single=document.getElementById('p-single');
     var three=document.getElementById('p-three');
+    var readingField=document.getElementById('p-reading-field');
     var parts=[document.getElementById('p-r1'),document.getElementById('p-r2'),document.getElementById('p-r3')];
     var reading=document.getElementById('p-reading');
     var price=document.getElementById('p-price'), amount=document.getElementById('p-amount');
@@ -72,6 +73,8 @@
       var threePhase=isThree();
       single.style.display=threePhase?'none':'';
       three.style.display=threePhase?'':'none';
+      // 单相占一列就够;三相三个框要两列才排得开,不占两列会在右侧留下大片空白
+      readingField.classList.toggle('span2', threePhase);
       // 隐藏的那一组不参与必填校验,否则看不到的框会拦住提交
       reading.required=!threePhase;
       parts.forEach(function(x){ x.required=threePhase; });

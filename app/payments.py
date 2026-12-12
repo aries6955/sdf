@@ -164,6 +164,11 @@ def latest_context(conn, meter_ids: list[int]) -> dict[str, dict]:
     return out
 
 
+def installed_baseline(meter) -> tuple[int | None, list[int] | None]:
+    parts = [meter[f"base_r{i}"] for i in (1, 2, 3)]
+    return meter["base_value"], (parts if any(p is not None for p in parts) else None)
+
+
 def latest_readings(conn, meter_ids: list[int]) -> dict[str, int | None]:
     return {k: v["reading"] for k, v in latest_context(conn, meter_ids).items()}
 

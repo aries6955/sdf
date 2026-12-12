@@ -787,6 +787,10 @@ def payments_page(request: Request, msg: str = "", ok: str = "", page: int = 1,
         prev_reading = {k: v["reading"] for k, v in latest.items()}
         prev_parts = {k: v["parts"] for k, v in latest.items()}
         prev_price = {k: v["price"] for k, v in latest.items()}
+        for m in main_meters:
+            k = str(m["id"])
+            if prev_reading[k] is None:
+                prev_reading[k], prev_parts[k] = payments.installed_baseline(m)
         per_meter = payments.per_meter_totals(conn)
     return render("payments.html", title="日常管理",
                   lead="照水务、电力出具的账单录入:日期、总表、读数、单价、金额。",

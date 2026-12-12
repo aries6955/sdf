@@ -25,6 +25,9 @@ def record(
     value = float_or_none(amount)
     if value is None:
         raise PaymentRejected("请填写账单金额")
+    price = float_or_none(unit_price)
+    if price is None or price < 0:
+        raise PaymentRejected("请填写账单单价")
     day = date_or_none(payment_date)
     if day is None:
         raise PaymentRejected("请填写正确的缴费日期")
@@ -39,6 +42,8 @@ def record(
     else:
         parts = (None, None, None)
         value_reading = int_or_none(reading_value)
+        if value_reading is None or value_reading < 0:
+            raise PaymentRejected("请填写账单读数")
     rounded = round(value, 2)
     conn.execute(
         "INSERT INTO payments(meter_id,payment_date,reading_value,r1,r2,r3,unit_price,amount,note) "
@@ -48,7 +53,7 @@ def record(
             day,
             value_reading,
             *parts,
-            float_or_none(unit_price),
+            price,
             rounded,
             note.strip(),
         ),

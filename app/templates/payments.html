@@ -30,15 +30,15 @@
       <div class="field"><label for="p-date">缴费日期</label>
         <input id="p-date" type="date" name="payment_date" value="{{ today }}" required></div>
       <div class="field span2"><label for="p-reading" id="p-reading-label">账单读数</label>
-        <div id="p-single"><input id="p-reading" type="number" name="reading_value" placeholder="账单上的读数,选填"></div>
+        <div id="p-single"><input id="p-reading" class="reading-input" type="number" name="reading_value" placeholder="账单上的读数" required></div>
         <div id="p-three" style="display:none" role="group" aria-labelledby="p-reading-label">
           <div class="phase3">
-            <input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数">
-            <input id="p-r2" type="number" name="reading_2" placeholder="B相" aria-label="B 相当前读数">
-            <input id="p-r3" type="number" name="reading_3" placeholder="C相" aria-label="C 相当前读数">
+            <input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数" required>
+            <input id="p-r2" type="number" name="reading_2" placeholder="B相" aria-label="B 相当前读数" required>
+            <input id="p-r3" type="number" name="reading_3" placeholder="C相" aria-label="C 相当前读数" required>
           </div></div></div>
       <div class="field"><label for="p-price">账单单价</label>
-        <input id="p-price" type="number" step="0.0001" name="unit_price" placeholder="账单上的单价,选填"></div>
+        <input id="p-price" type="number" step="0.0001" name="unit_price" placeholder="账单上的单价" required></div>
       <div class="field"><label for="p-amount">缴费金额</label>
         <input id="p-amount" type="number" step="0.01" name="amount" placeholder="账单上要交的钱" required>
         <span class="assist" id="p-calc">按读数差乘单价自动算,可直接改</span></div>
@@ -72,6 +72,9 @@
       var threePhase=isThree();
       single.style.display=threePhase?'none':'';
       three.style.display=threePhase?'':'none';
+      // 隐藏的那一组不参与必填校验,否则看不到的框会拦住提交
+      reading.required=!threePhase;
+      parts.forEach(function(x){ x.required=threePhase; });
       if(!priceTouched && prevPrice[meter.value]!=null) price.value=prevPrice[meter.value];
       calc();
     }

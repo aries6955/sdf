@@ -79,9 +79,9 @@
       var b=threePhase ? (prevParts[mid]||[]) : [];
       var perPhase=b.some(function(x){ return x!=null; });
       last.textContent=(threePhase && perPhase) ? '' :
-        (prev[mid]!=null ? (threePhase ? '上次合计 ' : '上次 ')+fmtNum(prev[mid]) : '首次缴费');
+        (prev[mid]!=null ? (threePhase ? '合计 ' : '')+fmtNum(prev[mid]) : '首次缴费');
       lastParts.forEach(function(el,i){
-        el.textContent=(threePhase && perPhase) ? '上次 '+fmtNum(b[i]) : '';
+        el.textContent=(threePhase && perPhase) ? fmtNum(b[i]) : '';
       });
     }
     function isThree(){

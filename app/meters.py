@@ -1,7 +1,6 @@
 from datetime import date
 
 from .inputs import int_or_none
-from .reading_index import last_of_meter
 
 
 class MeterRejected(Exception):
@@ -136,22 +135,34 @@ def update(
     )
 
 
-def in_use_reason(conn, meter_id: int) -> str:
+def usage_flags(conn, meter_ids) -> dict[int, str]:
+    meter_ids = list(meter_ids)
+    if not meter_ids:
+        return {}
+    marks = ",".join("?" * len(meter_ids))
+    hits: dict[int, str] = {}
     checks = (
-        ("SELECT 1 FROM readings WHERE meter_id=? LIMIT 1", (meter_id,), "已有读数"),
-        ("SELECT 1 FROM payments WHERE meter_id=? LIMIT 1", (meter_id,), "已有缴费记录"),
-        (
-            "SELECT 1 FROM meter_switches WHERE old_meter_id=? OR new_meter_id=? LIMIT 1",
-            (meter_id, meter_id),
-            "已有换表记录",
-        ),
-        ("SELECT 1 FROM meters WHERE id=? AND line_id IS NOT NULL", (meter_id,), "正在使用"),
-        ("SELECT 1 FROM meters WHERE main_meter_id=? LIMIT 1", (meter_id,), "下面还挂着分表"),
+        ("已有读数", f"SELECT DISTINCT meter_id AS mid FROM readings "
+                   f"WHERE meter_id IN ({marks})"),
+        ("已有缴费记录", f"SELECT DISTINCT meter_id AS mid FROM payments "
+                       f"WHERE meter_id IN ({marks})"),
+        ("已有换表记录", f"SELECT DISTINCT mid FROM ("
+                       f"SELECT old_meter_id AS mid FROM meter_switches "
+                       f"UNION ALL SELECT new_meter_id AS mid FROM meter_switches) "
+                       f"WHERE mid IN ({marks})"),
+        ("正在使用", f"SELECT id AS mid FROM meters WHERE id IN ({marks}) "
+                   f"AND line_id IS NOT NULL"),
+        ("下面还挂着分表", f"SELECT main_meter_id AS mid FROM meters "
+                        f"WHERE main_meter_id IN ({marks})"),
     )
-    for sql, params, label in checks:
-        if conn.execute(sql, params).fetchone():
-            return label
-    return ""
+    for label, sql in checks:
+        for r in conn.execute(sql, meter_ids):
+            hits.setdefault(r["mid"], label)
+    return hits
+
+
+def in_use_reason(conn, meter_id: int) -> str:
+    return usage_flags(conn, [meter_id]).get(meter_id, "")
 
 
 def delete(conn, meter_id: int) -> None:
@@ -173,15 +184,22 @@ def list_with_status(conn) -> list[dict]:
             "ORDER BY m.level, m.meter_type, m.id"
         )
     ]
+    history_ids = {r["meter_id"] for r in conn.execute("SELECT DISTINCT meter_id FROM readings")}
+    flags = usage_flags(conn, [x["id"] for x in rows])
     for x in rows:
-        x["has_history"] = bool(
-            conn.execute("SELECT 1 FROM readings WHERE meter_id=? LIMIT 1", (x["id"],)).fetchone()
-        )
-        x["can_delete"] = not in_use_reason(conn, x["id"])
+        x["has_history"] = x["id"] in history_ids
+        x["can_delete"] = not flags.get(x["id"])
     return rows
 
 
 def brief_list(conn) -> list[dict]:
+    lasts = {
+        r["meter_id"]: r
+        for r in conn.execute(
+            "SELECT * FROM readings r WHERE r.id = (SELECT r2.id FROM readings r2 "
+            "WHERE r2.meter_id = r.meter_id ORDER BY r2.reading_date DESC, r2.id DESC "
+            "LIMIT 1)")
+    }
     rows = []
     for m in conn.execute(
         "SELECT m.*, l.id AS line_id, l.household_id, h.name AS holder "
@@ -192,7 +210,7 @@ def brief_list(conn) -> list[dict]:
         "ORDER BY m.meter_type, m.id"
     ):
         d = dict(m)
-        last = last_of_meter(conn, m["id"])
+        last = lasts.get(m["id"])
         if last:
             d["last_value"] = last["value"]
             d["last_parts"] = tuple(last[x] for x in ("r1", "r2", "r3"))

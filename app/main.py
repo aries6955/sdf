@@ -208,8 +208,9 @@ def index(request: Request):
         view = ledger_view(conn)
         ledger_rows = view["households"]
         open_count = len(open_lines(conn))
-        recent = all_periods(conn)[-5:][::-1]
-        chart = usage_chart(conn)
+        periods = all_periods(conn)
+        recent = periods[-5:][::-1]
+        chart = usage_chart(conn, periods=periods)
 
     return render(
         "home.html",
@@ -305,21 +306,24 @@ def households_page(request: Request, msg: str = "", ok: str = ""):
             "SELECT household_id, COUNT(*) FROM lines WHERE move_out_date IS NULL "
             "GROUP BY household_id").fetchall())
         meter_rows = meters.brief_list(conn)
+        live: dict[int, list] = {}
+        for ln in conn.execute(
+            "SELECT * FROM lines WHERE move_out_date IS NULL "
+            "ORDER BY household_id, id"):
+            live.setdefault(ln["household_id"], []).append(dict(ln))
         out_lines, info = {}, {}
         for x in rows:
-            live = [dict(ln) for ln in conn.execute(
-                "SELECT * FROM lines WHERE household_id=? AND move_out_date IS NULL "
-                "ORDER BY id", (x["id"],))]
+            lines_of = live.get(x["id"], [])
             out_lines[x["id"]] = [
-                {**ln, "meter_name": names.get(ln["id"], "")} for ln in live]
+                {**ln, "meter_name": names.get(ln["id"], "")} for ln in lines_of]
             info[x["id"]] = {
                 "name": x["name"], "note": x["note"] or "",
-                "start": min((ln["move_in_date"] for ln in live), default=""),
+                "start": min((ln["move_in_date"] for ln in lines_of), default=""),
                 "lines": [{"label": ln["label"] or "—",
                            "meter_type": ln["meter_type"],
                            "meter": names.get(ln["id"], "—"),
                            "value": ln["move_in_value"]}
-                          for ln in live],
+                          for ln in lines_of],
             }
     return render("households.html", title="系统设置", lead="维护租户名单,并为租户办理入住与退租。",
                   active="households", subtabs=SYS_TABS, subtab="households", rows=rows, line_counts=line_counts,
@@ -851,7 +855,7 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
           f"&meter_id={meter_id}&date_from={date_from}&date_to={date_to}")
     with connect() as conn:
         households = [dict(x) for x in conn.execute("SELECT id,name FROM households ORDER BY id")]
-        lines = line_options(conn)
+        lines = [] if payment_scope else line_options(conn)
         main_meters = payments.active_main_meters(conn)
         if payment_scope:
             mid = int_or_none(meter_id)
@@ -901,7 +905,8 @@ def statistics_page(request: Request, type: str = Query("all"), household_id: st
 
 
 @app.get("/ledger", response_class=HTMLResponse)
-def ledger_page(request: Request, household_id: str = "", type: str = "",
+def ledger_page(request: Request, msg: str = "", ok: str = "",
+                household_id: str = "", type: str = "",
                 status: str = "", date_from: str = "", date_to: str = "",
                 page: int = 1):
     with connect() as conn:
@@ -932,7 +937,8 @@ def ledger_page(request: Request, household_id: str = "", type: str = "",
                   sum_due=q["sum_due"], sum_paid=q["sum_paid"],
                   sum_outstanding=q["sum_outstanding"],
                   household_id=household_id, type=type, status=status,
-                  date_from=date_from, date_to=date_to)
+                  date_from=date_from, date_to=date_to,
+                  flash=flash(msg, ok))
 
 
 @app.get("/statistics/pdf")

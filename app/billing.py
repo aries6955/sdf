@@ -167,9 +167,11 @@ def recompute_line(conn, line_id: int) -> None:
         conn.execute("DELETE FROM receivables WHERE line_id=?", (line_id,))
 
 
-def latest_usage(conn) -> list[dict]:
+def latest_usage(conn, periods=None) -> list[dict]:
+    if periods is None:
+        periods = all_periods(conn)
     latest = {}
-    for p in all_periods(conn):
+    for p in periods:
         prev = latest.get(p["line_id"])
         if prev is None or p["end"] > prev["end"]:
             latest[p["line_id"]] = p
@@ -183,9 +185,10 @@ def latest_usage(conn) -> list[dict]:
     return sorted(sums.values(), key=lambda x: x["household_name"])
 
 
-def usage_chart(conn) -> list[dict]:
-    rows = latest_usage(conn)
-    anomalies = {(a["household_id"], a["meter_type"]): a for a in usage_anomalies(conn)}
+def usage_chart(conn, periods=None) -> list[dict]:
+    rows = latest_usage(conn, periods)
+    anomalies = {(a["household_id"], a["meter_type"]): a
+                 for a in usage_anomalies(conn, periods)}
     tops = {t: max((x[t] for x in rows), default=0) for t in ("water", "electricity")}
     out = []
     for x in rows:
@@ -210,18 +213,20 @@ def _is_usage_anomaly(usage: int, history: list[int], meter_type: str) -> bool:
     return sd == 0 or gap / sd >= ANOMALY_Z
 
 
-def usage_anomalies(conn) -> list[dict]:
+def usage_anomalies(conn, periods=None) -> list[dict]:
+    if periods is None:
+        periods = all_periods(conn)
     open_ids = {x["id"] for x in conn.execute(
         "SELECT id FROM lines WHERE move_out_date IS NULL")}
     seq = {}
-    for p in all_periods(conn):
+    for p in periods:
         if p["line_id"] in open_ids:
             seq.setdefault(p["line_id"], []).append(p)
     out = []
-    for periods in seq.values():
-        if len(periods) < ANOMALY_MIN_HISTORY + 1:
+    for line_periods in seq.values():
+        if len(line_periods) < ANOMALY_MIN_HISTORY + 1:
             continue
-        cur, hist = periods[-1], [p["usage"] for p in periods[:-1]]
+        cur, hist = line_periods[-1], [p["usage"] for p in line_periods[:-1]]
         if not _is_usage_anomaly(cur["usage"], hist, cur["meter_type"]):
             continue
         mean = statistics.fmean(hist)
@@ -240,12 +245,14 @@ def usage_anomalies(conn) -> list[dict]:
 
 def vacancy_usage(conn, date_from: str = "", date_to: str = "") -> list[dict]:
     """空档期用量:同一块表上,两任租户之间无人使用的区间。归房东,不收费。"""
+    seqs = {}
+    for r in conn.execute(
+        "SELECT r.*, m.name AS meter_name FROM readings r "
+        "JOIN meters m ON m.id = r.meter_id WHERE m.level='sub' "
+        "ORDER BY m.meter_type, r.meter_id, r.reading_date, r.id"):
+        seqs.setdefault(r["meter_id"], []).append(r)
     rows = []
-    for m in conn.execute(
-            "SELECT id, name FROM meters WHERE level='sub' ORDER BY meter_type, id"):
-        seq = conn.execute(
-            "SELECT * FROM readings WHERE meter_id=? ORDER BY reading_date, id",
-            (m["id"],)).fetchall()
+    for seq in seqs.values():
         for prev, cur in zip(seq, seq[1:]):
             if cur["kind"] != "move_in":
                 continue
@@ -258,6 +265,6 @@ def vacancy_usage(conn, date_from: str = "", date_to: str = "") -> list[dict]:
                 continue
             if date_to and cur["reading_date"] > date_to:
                 continue
-            rows.append({"meter_name": m["name"], "start": prev["reading_date"],
+            rows.append({"meter_name": cur["meter_name"], "start": prev["reading_date"],
                          "end": cur["reading_date"], "usage": gap})
     return rows

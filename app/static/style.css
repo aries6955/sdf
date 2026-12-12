@@ -320,6 +320,7 @@ td .phase3 { justify-content: center; }
 /* 三相每相框下面挂自己那句「上次读数」,所以每相成为一个上下排列的小列 */
 .formgrid.pay .phase3 .phase-col { display: flex; flex-direction: column; gap: 4px; flex: 1 1 90px; min-width: 0; }
 .formgrid.pay .phase3 .phase-col input { flex: none; width: 100%; }
+.formgrid.pay .p-reading .assist { text-align: center; }   /* 上次读数对齐读数框,居中 */
 .formgrid.pay .note-input { width: 100%; }
 .formgrid.pay + .assist { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; }

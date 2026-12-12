@@ -55,6 +55,7 @@
     var reading=document.getElementById('p-reading');
     var price=document.getElementById('p-price'), amount=document.getElementById('p-amount');
     var hint=document.getElementById('p-calc');
+    var grid=amount.closest('.formgrid');
     if(!meter||!reading||!price||!amount) return;
     var defaultHint='按读数差 × 单价自动算,可直接改';
     // 每块总表上次的读数/分相/单价:分相分别相减算用量,单价默认带出上次的值
@@ -75,14 +76,14 @@
       three.style.display=threePhase?'':'none';
       // 单相占一列就够;三相三个框要两列才排得开,不占两列会在右侧留下大片空白
       readingField.classList.toggle('span2', threePhase);
+      alignHint();
       // 隐藏的那一组不参与必填校验,否则看不到的框会拦住提交
       reading.required=!threePhase;
       parts.forEach(function(x){ x.required=threePhase; });
       if(!priceTouched && prevPrice[meter.value]!=null) price.value=prevPrice[meter.value];
       calc();
     }
-    function fill(usage){
-      var p=parseFloat(price.value);
+    function fill(usage){      var p=parseFloat(price.value);
       if(isNaN(p)){ hint.textContent=defaultHint; return; }
       var total=Math.round(usage*p*100)/100;
       hint.textContent='本期用量 '+usage.toLocaleString('zh-CN')+' 乘 单价 '+p+' = '+total.toFixed(2)+' 元';
@@ -113,6 +114,12 @@
       fill(Math.max(0,r-baseSingle));
     }
     [reading].concat(parts).forEach(function(x){ x.addEventListener('input',calc); });
+    // 提示语跟着「缴费金额」那一列对齐,不挂在表单最左边
+    function alignHint(){
+      var off=amount.getBoundingClientRect().left - grid.getBoundingClientRect().left;
+      hint.style.marginLeft=Math.max(0, Math.round(off))+'px';
+    }
+    window.addEventListener('resize', alignHint);
     sync();
   })();
   </script>

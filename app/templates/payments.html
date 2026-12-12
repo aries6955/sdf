@@ -33,9 +33,12 @@
         <div id="p-single"><input id="p-reading" type="number" name="reading_value" placeholder="读数" required></div>
         <div id="p-three" style="display:none" role="group" aria-labelledby="p-reading-label">
           <div class="phase3">
-            <input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数" required>
-            <input id="p-r2" type="number" name="reading_2" placeholder="B相" aria-label="B 相当前读数" required>
-            <input id="p-r3" type="number" name="reading_3" placeholder="C相" aria-label="C 相当前读数" required>
+            <div class="phase-col"><input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数" required>
+              <span class="assist" id="p-last1"></span></div>
+            <div class="phase-col"><input id="p-r2" type="number" name="reading_2" placeholder="B相" aria-label="B 相当前读数" required>
+              <span class="assist" id="p-last2"></span></div>
+            <div class="phase-col"><input id="p-r3" type="number" name="reading_3" placeholder="C相" aria-label="C 相当前读数" required>
+              <span class="assist" id="p-last3"></span></div>
           </div></div>
         <span class="assist" id="p-last"></span></div>
       <div class="field p-price"><label for="p-price">账单单价</label>
@@ -57,6 +60,7 @@
     var price=document.getElementById('p-price'), amount=document.getElementById('p-amount');
     var hint=document.getElementById('p-calc');
     var last=document.getElementById('p-last');
+    var lastParts=[1,2,3].map(function(i){ return document.getElementById('p-last'+i); });
     if(!meter||!reading||!price||!amount) return;
     var defaultHint='按读数差 × 单价自动算,可直接改';
     function say(text){ hint.textContent=text; amount.title=text; }   // 悬停「缴费金额」时显示
@@ -70,12 +74,15 @@
     price.addEventListener('input', function(){ priceTouched=true; calc(); });
     meter.addEventListener('change', function(){ touched=false; priceTouched=false; sync(); });
     function fmtNum(v){ return v==null ? '—' : Number(v).toLocaleString('zh-CN'); }
-    // 上次读数写在输入框上方,三相分别给 A/B/C,只有合计的老数据就退回合计
+    // 上次读数写在各自的框下方;三相每相一句,只有合计的老数据才退回合计一行
     function lastHint(mid, threePhase){
-      var b=threePhase ? prevParts[mid] : null;
-      if(b && b.some(function(x){ return x!=null; })) return '上次 A '+fmtNum(b[0])+' B '+fmtNum(b[1])+' C '+fmtNum(b[2]);
-      if(prev[mid]!=null) return (threePhase ? '上次合计 ' : '上次 ')+fmtNum(prev[mid]);
-      return '首次缴费';
+      var b=threePhase ? (prevParts[mid]||[]) : [];
+      var perPhase=b.some(function(x){ return x!=null; });
+      last.textContent=(threePhase && perPhase) ? '' :
+        (prev[mid]!=null ? (threePhase ? '上次合计 ' : '上次 ')+fmtNum(prev[mid]) : '首次缴费');
+      lastParts.forEach(function(el,i){
+        el.textContent=(threePhase && perPhase) ? '上次 '+fmtNum(b[i]) : '';
+      });
     }
     function isThree(){
       var opt=meter.options[meter.selectedIndex];
@@ -91,7 +98,7 @@
       reading.required=!threePhase;
       parts.forEach(function(x){ x.required=threePhase; });
       if(!priceTouched && prevPrice[meter.value]!=null) price.value=prevPrice[meter.value];
-      last.textContent=lastHint(meter.value, threePhase);
+      lastHint(meter.value, threePhase);
       calc();
     }
     function fill(usage){

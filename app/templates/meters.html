@@ -198,23 +198,37 @@
         <select id="sw-old" name="old_meter_id" required>
           <option value="">选择要换下的表</option>
           {% for m in rows if not m.retired_on %}
-          <option value="{{ m.id }}"{% if swap == m.id|string %} selected{% endif %}>{{ m.name }} · {{ type_name(m.meter_type) }}{{ level_name(m.level) }}{% if m.holder %} · {{ m.holder }}{% endif %}</option>
+          <option value="{{ m.id }}" data-phase="{{ m.phase }}"{% if swap == m.id|string %} selected{% endif %}>{{ m.name }} · {{ type_name(m.meter_type) }}{{ level_name(m.level) }}{% if m.holder %} · {{ m.holder }}{% endif %}</option>
           {% endfor %}
         </select></div>
       <div class="field"><label for="sw-new">新表</label>
         <select id="sw-new" name="new_meter_id" required>
           <option value="">选择接替的表</option>
           {% for m in rows if not m.retired_on and not m.line_id and m.level == 'sub' %}
-          <option value="{{ m.id }}">{{ m.name }} · {{ type_name(m.meter_type) }} (空置)</option>
+          <option value="{{ m.id }}" data-phase="{{ m.phase }}">{{ m.name }} · {{ type_name(m.meter_type) }} (空置)</option>
           {% endfor %}
         </select>
         <span class="assist">新表必须是已经建好、当前空置的分表</span></div>
       <div class="field"><label for="sw-date">换表日期</label>
         <input id="sw-date" type="date" name="switch_date" value="{{ today }}" required></div>
-      <div class="field"><label for="sw-oldval">旧表终读数</label>
-        <input id="sw-oldval" type="number" name="old_final_value" placeholder="拆表时的读数"></div>
-      <div class="field"><label for="sw-newval">新表基数</label>
-        <input id="sw-newval" type="number" name="new_base_value" placeholder="新表装上时的读数"></div>
+      <div class="field" id="swOldSingle"><label for="sw-oldval">旧表终读数</label>
+        <input id="sw-oldval" type="number" name="old_final_value" placeholder="拆表时的读数" required></div>
+      <div class="field span2" id="swOldThree" style="display:none" role="group" aria-labelledby="swOldLbl">
+        <span class="fieldlabel" id="swOldLbl">旧表终读数 · 三相</span>
+        <div class="phase3">
+          <input type="number" name="old_final_value_1" placeholder="A相" aria-label="旧表 A 相终读数">
+          <input type="number" name="old_final_value_2" placeholder="B相" aria-label="旧表 B 相终读数">
+          <input type="number" name="old_final_value_3" placeholder="C相" aria-label="旧表 C 相终读数">
+        </div></div>
+      <div class="field" id="swNewSingle"><label for="sw-newval">新表基数</label>
+        <input id="sw-newval" type="number" name="new_base_value" placeholder="新表装上时的读数" required></div>
+      <div class="field span2" id="swNewThree" style="display:none" role="group" aria-labelledby="swNewLbl">
+        <span class="fieldlabel" id="swNewLbl">新表基数 · 三相</span>
+        <div class="phase3">
+          <input type="number" name="new_base_value_1" placeholder="A相" aria-label="新表 A 相基数">
+          <input type="number" name="new_base_value_2" placeholder="B相" aria-label="新表 B 相基数">
+          <input type="number" name="new_base_value_3" placeholder="C相" aria-label="新表 C 相基数">
+        </div></div>
       <div class="field"><label for="sw-note">备注</label><input class="note-input" id="sw-note" name="note" placeholder="如 表坏了"></div>
     </div>
     <div class="actions"><button type="submit">确认换表</button>
@@ -233,6 +247,26 @@
   });
   document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeAll(); });
   {% if swap %}document.getElementById('swapMeter').hidden = false;{% endif %}
+
+  // 换表:读数框跟着所选表的制式走,三相表三个分相框缺一不可
+  var swOld=document.getElementById('sw-old'), swNew=document.getElementById('sw-new');
+  function swSync(sel, singleBox, threeBox){
+    var opt=sel.options[sel.selectedIndex];
+    var isThree=!!opt && opt.getAttribute('data-phase')==='three';
+    singleBox.style.display=isThree?'none':'';
+    threeBox.style.display=isThree?'':'none';
+    singleBox.querySelector('input').required=!isThree;
+    var parts=threeBox.querySelectorAll('input');
+    for(var i=0;i<parts.length;i++) parts[i].required=isThree;
+  }
+  function syncSwap(){
+    swSync(swOld, document.getElementById('swOldSingle'),
+           document.getElementById('swOldThree'));
+    swSync(swNew, document.getElementById('swNewSingle'),
+           document.getElementById('swNewThree'));
+  }
+  swOld.addEventListener('change',syncSwap); swNew.addEventListener('change',syncSwap);
+  syncSwap();
 })();
 </script>
 {% endblock %}

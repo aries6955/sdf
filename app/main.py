@@ -587,8 +587,8 @@ async def switch_add(request: Request):
     def _read(prefix, meter, label):
         try:
             return readings.parts_of(form, meter, prefix), None
-        except readings.ReadingRejected:
-            return None, f"{label}:三相电表需分别填写三个读数"
+        except readings.ReadingRejected as e:
+            return None, f"{label}:{e}"
 
     with connect() as conn:
         old_m = tenancy.meter(conn, old_id)

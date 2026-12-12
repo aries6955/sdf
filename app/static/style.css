@@ -222,12 +222,12 @@ body.collapsed .sidebar .ver { text-align: center; padding: 10px 0 0; }
 .lead + .lead { margin-top: 4px; }
 /* 顶部分区 tab:分段控件,像现代 SaaS 的 segmented control */
 .tabs {
-  display: inline-flex; gap: 3px; margin: -10px 0 22px;
-  padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2);
+  display: inline-flex; gap: 4px; margin: -12px 0 22px;
+  padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2);
 }
 .tab {
-  padding: 7px 15px; font-size: var(--fs-md); font-weight: 600; color: var(--ink-2);
-  border-radius: 9px; text-decoration: none;
+  min-width: 104px; padding: 11px 26px; font-size: var(--fs-xl); font-weight: 650; color: var(--ink-2);
+  text-align: center; border-radius: 10px; text-decoration: none;
   transition: background-color 120ms, color 120ms, box-shadow 120ms;
 }
 .tab:hover { color: var(--brand); text-decoration: none; background: var(--surface); }

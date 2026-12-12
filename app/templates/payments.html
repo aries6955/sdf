@@ -36,7 +36,8 @@
             <input id="p-r1" type="number" name="reading_1" placeholder="A相" aria-label="A 相当前读数" required>
             <input id="p-r2" type="number" name="reading_2" placeholder="B相" aria-label="B 相当前读数" required>
             <input id="p-r3" type="number" name="reading_3" placeholder="C相" aria-label="C 相当前读数" required>
-          </div></div></div>
+          </div></div>
+        <span class="assist" id="p-last"></span></div>
       <div class="field p-price"><label for="p-price">账单单价</label>
         <input id="p-price" type="number" step="0.0001" name="unit_price" placeholder="单价" required></div>
       <div class="field p-amount"><label for="p-amount">缴费金额</label>
@@ -55,6 +56,7 @@
     var reading=document.getElementById('p-reading');
     var price=document.getElementById('p-price'), amount=document.getElementById('p-amount');
     var hint=document.getElementById('p-calc');
+    var last=document.getElementById('p-last');
     if(!meter||!reading||!price||!amount) return;
     var defaultHint='按读数差 × 单价自动算,可直接改';
     function say(text){ hint.textContent=text; amount.title=text; }   // 悬停「缴费金额」时显示
@@ -67,6 +69,14 @@
     amount.addEventListener('input', function(){ touched=true; });
     price.addEventListener('input', function(){ priceTouched=true; calc(); });
     meter.addEventListener('change', function(){ touched=false; priceTouched=false; sync(); });
+    function fmtNum(v){ return v==null ? '—' : Number(v).toLocaleString('zh-CN'); }
+    // 上次读数写在输入框上方,三相分别给 A/B/C,只有合计的老数据就退回合计
+    function lastHint(mid, threePhase){
+      var b=threePhase ? prevParts[mid] : null;
+      if(b && b.some(function(x){ return x!=null; })) return '上次 A '+fmtNum(b[0])+' B '+fmtNum(b[1])+' C '+fmtNum(b[2]);
+      if(prev[mid]!=null) return (threePhase ? '上次合计 ' : '上次 ')+fmtNum(prev[mid]);
+      return '首次缴费';
+    }
     function isThree(){
       var opt=meter.options[meter.selectedIndex];
       return !!opt && opt.getAttribute('data-phase')==='three';
@@ -81,6 +91,7 @@
       reading.required=!threePhase;
       parts.forEach(function(x){ x.required=threePhase; });
       if(!priceTouched && prevPrice[meter.value]!=null) price.value=prevPrice[meter.value];
+      last.textContent=lastHint(meter.value, threePhase);
       calc();
     }
     function fill(usage){

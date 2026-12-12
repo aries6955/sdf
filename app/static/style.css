@@ -306,6 +306,18 @@ td .phase3 { justify-content: center; }
 .base-row { display: contents; }
 .formgrid.tight { grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); }
 .formgrid.pay { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+/* 缴费一行排开:数值框只要装得下位数,备注跟在后面,金额算式另起一行 */
+.formgrid.pay { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 16px; }
+.formgrid.pay .field { flex: 0 0 auto; }
+.formgrid.pay .p-meter { width: 190px; }
+.formgrid.pay .p-date { width: 145px; }
+.formgrid.pay .p-reading input[type="number"] { width: 100px; }
+.formgrid.pay .phase3 input { flex: 0 0 96px; width: 96px; }
+.formgrid.pay .p-price input { width: 100px; }
+.formgrid.pay .p-amount input { width: 115px; }
+.formgrid.pay .note-input { width: 170px; }
+.formgrid.pay + .assist { margin-top: 10px; }
 .formgrid.tight input.note-input { min-width: 0; width: 100%; }
 @media (max-width: 620px) { .formgrid .span2, .formgrid .full { grid-column: auto; } }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -640,6 +652,12 @@ ul.plain li { margin: 4px 0; }
   /* 备注字段(span2)与 .formgrid:has 规则同级覆盖:两列 352px 会撑破 390px 视口 */
   .formgrid > .field:has(input.note-input) { grid-column: auto; }
   .formgrid { grid-template-columns: 1fr; }
+  .formgrid.pay { display: grid; grid-template-columns: 1fr; }
+  .formgrid.pay .field, .formgrid.pay .p-meter, .formgrid.pay .p-date { width: auto; }
+  .formgrid.pay .p-reading input[type="number"],
+  .formgrid.pay .p-price input,
+  .formgrid.pay .p-amount input,
+  .formgrid.pay .note-input { width: 100%; }
   tr.editrow .formgrid { grid-template-columns: 1fr; }
 
   /* 三相输入框允许换行,否则 3×120px 撑破卡片 */

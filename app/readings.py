@@ -19,6 +19,16 @@ from .reading_index import neighbours
 
 # 表单字段名的唯一主人。调用方只给前缀,分相后缀由这里补。
 SWITCH_PARTS = ("switch_out", "switch_base")
+PHASE_NAMES = ("A 相", "B 相", "C 相")
+
+
+def phase_mismatch(parts, other_parts, *, higher: bool = False) -> str | None:
+    for name, cur, old in zip(PHASE_NAMES, parts, other_parts or ()):
+        if cur is None or old is None:
+            continue
+        if (cur > old) if higher else (cur < old):
+            return f"{name}读数 {cur} {'大于' if higher else '小于'} {old}"
+    return None
 
 
 def field_names(prefix: str) -> tuple[str, str, str, str]:
@@ -113,9 +123,9 @@ def insert(conn, *, kind: str, line_id: int, meter_id: int, reading_date: str,
             if value < prev["value"]:
                 raise ReadingRejected(
                     f"本次读数 {value} 小于前一条读数 {prev['value']},请核对")
-            if (meter["phase"] == "three" and prev["r1"] is not None
-                    and (r1 < prev["r1"] or r2 < prev["r2"] or r3 < prev["r3"])):
-                raise ReadingRejected("某一相读数小于前一条,请核对")
+            msg = phase_mismatch((r1, r2, r3), (prev["r1"], prev["r2"], prev["r3"]))
+            if msg:
+                raise ReadingRejected(f"{msg},请核对")
         if nxt is not None and nxt["meter_id"] == meter_id and value > nxt["value"]:
             raise ReadingRejected(f"本次读数 {value} 大于后一条读数 {nxt['value']},请核对")
         if prev is None and kind == "periodic" and value < line["move_in_value"]:
@@ -164,10 +174,18 @@ def change(conn, reading_id: int, form) -> None:
             value < prev["value"] or reading_date <= prev["reading_date"]):
         raise ReadingRejected(f"读数需不小于上一条 {prev['value']},"
                               f"日期需晚于 {prev['reading_date']}")
+    if prev and prev["meter_id"] == row["meter_id"]:
+        msg = phase_mismatch((r1, r2, r3), (prev["r1"], prev["r2"], prev["r3"]))
+        if msg:
+            raise ReadingRejected(f"{msg},请核对")
     if nxt and nxt["meter_id"] == row["meter_id"] and (
             value > nxt["value"] or reading_date >= nxt["reading_date"]):
         raise ReadingRejected(f"读数不能大于下一条 {nxt['value']},"
                               f"日期需早于 {nxt['reading_date']}")
+    if nxt and nxt["meter_id"] == row["meter_id"]:
+        msg = phase_mismatch((r1, r2, r3), (nxt["r1"], nxt["r2"], nxt["r3"]), higher=True)
+        if msg:
+            raise ReadingRejected(f"{msg},请核对")
     conn.execute(
         "UPDATE readings SET reading_date=?, value=?, tenant_price=?, r1=?, r2=?, r3=? "
         "WHERE id=?", (reading_date, value, price, r1, r2, r3, reading_id))

@@ -1,4 +1,5 @@
 from .inputs import date_or_none, float_or_none, int_or_none
+from .readings import phase_mismatch
 
 
 class PaymentRejected(Exception):
@@ -31,7 +32,7 @@ def record(
     day = date_or_none(payment_date)
     if day is None:
         raise PaymentRejected("请填写正确的缴费日期")
-    meter = conn.execute("SELECT level, phase FROM meters WHERE id=?", (meter_id,)).fetchone()
+    meter = conn.execute("SELECT * FROM meters WHERE id=?", (meter_id,)).fetchone()
     if not meter or meter["level"] != "main":
         raise PaymentRejected("缴费只能记在总表上")
     if meter["phase"] == "three":
@@ -44,6 +45,32 @@ def record(
         value_reading = int_or_none(reading_value)
         if value_reading is None or value_reading < 0:
             raise PaymentRejected("请填写账单读数")
+    prev = conn.execute(
+        "SELECT reading_value, r1, r2, r3 FROM payments WHERE meter_id=? AND payment_date<?"
+        " ORDER BY payment_date DESC, id DESC LIMIT 1", (meter_id, day)).fetchone()
+    if prev is None:
+        prev_reading, prev_parts = installed_baseline(meter)
+    else:
+        prev_reading = prev["reading_value"]
+        prev_parts = (prev["r1"], prev["r2"], prev["r3"])
+    if prev_reading is not None and value_reading < prev_reading:
+        raise PaymentRejected(
+            f"账单读数 {value_reading} 小于上次读数 {prev_reading},请核对")
+    msg = phase_mismatch(parts, prev_parts)
+    if msg:
+        raise PaymentRejected(f"{msg},请核对")
+    nxt = conn.execute(
+        "SELECT reading_value, r1, r2, r3 FROM payments WHERE meter_id=? AND payment_date>?"
+        " ORDER BY payment_date, id LIMIT 1", (meter_id, day)).fetchone()
+    if nxt is not None and nxt["reading_value"] is not None \
+            and value_reading > nxt["reading_value"]:
+        raise PaymentRejected(
+            f"账单读数 {value_reading} 大于后一条读数 {nxt['reading_value']},请核对")
+    msg = phase_mismatch(parts, (nxt["r1"], nxt["r2"], nxt["r3"]), higher=True) \
+        if nxt is not None else None
+    if msg:
+        raise PaymentRejected(f"{msg},请核对")
+
     rounded = round(value, 2)
     conn.execute(
         "INSERT INTO payments(meter_id,payment_date,reading_value,r1,r2,r3,unit_price,amount,note) "

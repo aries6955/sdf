@@ -299,12 +299,13 @@ body.collapsed .sidebar .ver { text-align: center; padding: 10px 0 0; }
 }
 .phase3 { display: flex; gap: 6px; flex-wrap: wrap; }
 .phase3 input { flex: 0 0 120px; width: 120px; min-width: 0; padding: 8px 9px; }
+.formgrid .phase3 input { flex: 0 0 110px; width: 110px; }   /* 表单列窄,三相分相按 token 收一档才不折行 */
 td .phase3 { justify-content: center; }
 .formgrid .span2 { grid-column: span 2; }
 .formgrid .full { grid-column: 1 / -1; }
 .base-row { display: contents; }
 .formgrid.tight { grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); }
-.formgrid.tight input.note-input { min-width: 0; }
+.formgrid.tight input.note-input { min-width: 0; width: 100%; }
 @media (max-width: 620px) { .formgrid .span2, .formgrid .full { grid-column: auto; } }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > label, .field > .fieldlabel {
@@ -343,7 +344,7 @@ select {
   background-repeat: no-repeat; background-position: right 12px center; padding-right: 30px;
 }
 .field input[type="number"] { min-width: 0; width: 100%; }
-input.note-input { min-width: 250px; }
+input.note-input { width: 200px; }
 .formgrid > .field:has(input.note-input) { grid-column: span 2; }
 .actions { display: flex; gap: 10px; align-items: center; margin-top: 20px; flex-wrap: wrap; }
 /* 列表上方的紧凑筛选条:一行排开,不占整块卡片 */
